@@ -11,6 +11,12 @@ profile, tabs and logins you already use, not a headless copy. Clicking, typing,
 network capture and mocking, console, cookies, storage, emulation, Web Vitals and performance traces,
 screenshots, PDF, tab audio and raw CDP, with every action behind a switch in the extension popup.
 
+| Permissions & live activity | Site-grouped command history | High-risk confirmation |
+|---|---|---|
+| <img src="docs/screenshots/popup-permissions.png" width="260" alt="Permissions tab: status line, live activity, access profiles and permission categories"> | <img src="docs/screenshots/popup-history.png" width="260" alt="History tab: commands grouped by site with the Errors filter"> | <img src="docs/screenshots/popup-confirm.png" width="260" alt="Confirmation before enabling high-risk categories"> |
+
+See [Extension and permissions](docs/extension.md#popup) for all popup views, settings and per-action switches.
+
 ## Features
 
 - **122 tools in 22 category toolsets.** Only the `core` toolset (28 everyday tools, 31 listed with the always-on
