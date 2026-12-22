@@ -122,7 +122,7 @@ try {
     $sfSmall = New-Object System.Drawing.Font('Segoe UI', 24)
     try {
       $sg.DrawString('Browser MCP', $sfTitle, $swhite, 420, 190)
-      $sg.DrawString('Full-authority browser bridge for AI assistants', $sfSub, $sgray, 424, 310)
+      $sg.DrawString('Let AI agents use your own browser', $sfSub, $sgray, 424, 310)
       $sg.DrawString('122 MCP tools  ' + [char]0x2022 + '  Chromium MV3  ' + [char]0x2022 + '  MIT', $sfSmall, $saccent, 424, 380)
     } finally {
       $sfTitle.Dispose(); $sfSub.Dispose(); $sfSmall.Dispose()
