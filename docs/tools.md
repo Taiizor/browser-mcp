@@ -1633,8 +1633,12 @@ Stop the tab's performance trace and save it as a .json file (open it in Chrome 
 ## Tool notes
 
 **Tabs.** `tab_create`, `tab_navigate` and `window_create` add `https://` to scheme-less URLs (`http://` for
-loopback hosts). `tab_back` / `tab_forward` use the browser's history navigation, so they also work on error
-pages, and fail when there is no history entry.
+loopback hosts). `tab_back` / `tab_forward` take exactly one step through the tab's history, a route change
+of a web app included, and fail when there is none. (Chrome's own buttons skip pages that were left without real
+user input, which is most of what an agent opens.) On error pages, and when a page does not answer, the step goes
+through the debugger: Chrome may show its "is debugging this browser" bar for a moment. `chrome://` pages and
+[blocked sites](extension.md#site-rules) are closed to both, so Chrome's own button is all there is: when it finds
+no page, use `tab_navigate`.
 
 **Reading pages.**
 - `page_snapshot` lists elements with refs and their live state: the typed value (`value=`, or `current=` when it

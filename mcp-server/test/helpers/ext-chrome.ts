@@ -243,6 +243,9 @@ export class ChromeMock {
     storageChanged: new ChromeEvent(),
     debuggerEvent: new ChromeEvent(),
     debuggerDetach: new ChromeEvent(),
+    navBefore: new ChromeEvent(),
+    navHistoryState: new ChromeEvent(),
+    navFragment: new ChromeEvent(),
     navCommitted: new ChromeEvent(),
     navCompleted: new ChromeEvent(),
     navError: new ChromeEvent(),
@@ -324,6 +327,7 @@ export class ChromeMock {
           this.events.tabRemoved.emit(id, {});
         },
         goBack: effect("tabs.goBack"),
+        goForward: effect("tabs.goForward"),
         group: async (d: { tabIds: number[] }) => {
           await effect("tabs.group")(d);
           return 1;
@@ -413,8 +417,9 @@ export class ChromeMock {
         onCommitted: this.events.navCommitted,
         onCompleted: this.events.navCompleted,
         onErrorOccurred: this.events.navError,
-        onHistoryStateUpdated: ev(),
-        onBeforeNavigate: ev(),
+        onHistoryStateUpdated: this.events.navHistoryState,
+        onReferenceFragmentUpdated: this.events.navFragment,
+        onBeforeNavigate: this.events.navBefore,
         onDOMContentLoaded: ev(),
       },
       webRequest: {

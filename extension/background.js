@@ -5446,6 +5446,111 @@ async function bg2aOffscreenClipboard(msg) {
   return res;
 }
 
+// ----- history steps (tab_back / tab_forward) -----
+// chrome.tabs.goBack / goForward are the toolbar buttons: they skip every page
+// that was left without real user input, so after a dom_click, a tab_navigate
+// or a route change of a web app they fail, or land too far away without a
+// word. history.go() in the page takes exactly one step. Where no script runs
+// (an error page, a frozen page, an open dialog) the debugger takes it. The
+// buttons remain for pages that are closed to both.
+const HISTORY_SCRIPT_MS = 3000;
+const HISTORY_START_MS = 1500; // a navigation starts within a few ms
+
+// Runs in the page, in the extension's own world.
+function historyStepInPage(delta, until) {
+  if (Date.now() > until) return null; // too late: the debugger took the step
+  const nav = self.navigation;
+  // (canGoBack / canGoForward know only entries of the page's own origin.)
+  const res = { sure: !!nav && (delta < 0 ? nav.canGoBack : nav.canGoForward), length: history.length };
+  history.go(delta);
+  return res;
+}
+
+// Did a step begin in the tab? A step can also move a frame only, and a step
+// inside a document (hash, pushState) reports no onBeforeNavigate.
+function watchHistoryStep(tabId) {
+  const nav = chrome.webNavigation;
+  let report;
+  const watch = { seen: false, started: new Promise((r) => (report = r)) };
+  const onStart = (d) => {
+    if (d.tabId !== tabId) return;
+    watch.seen = true;
+    report();
+  };
+  // Pages also change their URL on their own (replaceState). Chrome marks
+  // steps through the history, but only in the main frame.
+  const onChange = (d) => {
+    if (d.frameId !== 0 || (d.transitionQualifiers || []).includes("forward_back")) onStart(d);
+  };
+  nav.onBeforeNavigate.addListener(onStart);
+  nav.onHistoryStateUpdated.addListener(onChange);
+  nav.onReferenceFragmentUpdated.addListener(onChange);
+  watch.stop = () => {
+    nav.onBeforeNavigate.removeListener(onStart);
+    nav.onHistoryStateUpdated.removeListener(onChange);
+    nav.onReferenceFragmentUpdated.removeListener(onChange);
+  };
+  return watch;
+}
+
+const historyEndError = (delta, hint = "") =>
+  new Error(`Nothing to go ${delta < 0 ? "back to: the tab shows the first" : "forward to: the tab shows the last"} page of its history${hint}`);
+
+async function toolbarHistoryStep(tabId, delta) {
+  try {
+    await (delta < 0 ? chrome.tabs.goBack(tabId) : chrome.tabs.goForward(tabId));
+  } catch (e) {
+    if (!/in history/i.test(String((e && e.message) || e))) throw e;
+    throw new Error(
+      `The browser cannot go ${delta < 0 ? "back" : "forward"} from this page: there is no other page, or only pages it skips because they were left without real user input. Use tab_navigate instead.`
+    );
+  }
+}
+
+async function debuggerHistoryStep(tabId, delta) {
+  let attached = false;
+  let entry = null;
+  try {
+    await withDebugger(tabId, async (dbg) => {
+      attached = true;
+      const h = await cdpSend(dbg, "Page.getNavigationHistory", {});
+      entry = h.entries[h.currentIndex + delta];
+      if (entry) await cdpSend(dbg, "Page.navigateToHistoryEntry", { entryId: entry.id });
+    });
+  } catch (e) {
+    if (attached) throw e;
+    return await toolbarHistoryStep(tabId, delta);
+  }
+  if (!entry) throw historyEndError(delta);
+}
+
+async function historyStep(tabId, delta, signal) {
+  // No script and no debugger in a page the site rules put off limits.
+  if (tabBlocked(await chrome.tabs.get(tabId))) return await toolbarHistoryStep(tabId, delta);
+  const watch = watchHistoryStep(tabId);
+  try {
+    let refused = false;
+    const script = chrome.scripting
+      .executeScript({ target: { tabId }, injectImmediately: true, func: historyStepInPage, args: [delta, Date.now() + HISTORY_SCRIPT_MS] })
+      .then(
+        (r) => r && r[0] && r[0].result,
+        () => {
+          refused = true;
+        }
+      );
+    const page = await Promise.race([script, bg2aSleep(HISTORY_SCRIPT_MS + 500, signal)]);
+    if (!page) {
+      // (The answer can get lost with the document the step replaced.)
+      if (!(refused && watch.seen)) await debuggerHistoryStep(tabId, delta);
+      return;
+    }
+    if (page.sure || page.length > 1) await Promise.race([watch.started, bg2aSleep(HISTORY_START_MS, signal)]);
+    if (!watch.seen && !page.sure) throw historyEndError(delta, page.length > 1 ? ' (or it is waiting in a "Leave site?" dialog)' : "");
+  } finally {
+    watch.stop();
+  }
+}
+
 // ---------- command router ----------
 // ctx = { timeoutMs?, signal?, touched?, mayNavigate? } (see runBridgeCommand):
 // the server-side timeout, the cancel signal and the fallback bookkeeping.
@@ -5553,16 +5658,10 @@ async function handleCommand(action, payload, tabId, ctx = {}) {
       await chrome.tabs.reload(id);
       return { ok: true, id };
     }
-    case "tab_back": {
-      // tabs.goBack also works on error pages, chrome:// pages and the PDF
-      // viewer, where script injection is not allowed.
-      const id = tabId ?? (await activeTabId(ctx));
-      await chrome.tabs.goBack(id);
-      return { ok: true, id };
-    }
+    case "tab_back":
     case "tab_forward": {
       const id = tabId ?? (await activeTabId(ctx));
-      await chrome.tabs.goForward(id);
+      await historyStep(id, action === "tab_back" ? -1 : 1, ctx.signal);
       return { ok: true, id };
     }
     case "tab_group_create": {

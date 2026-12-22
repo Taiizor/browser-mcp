@@ -40,6 +40,12 @@ describe.skipIf(!executable)("extension in a real browser", () => {
           );
         }
         if (url.pathname === "/missing.png") return new Response("", { status: 404 });
+        if (url.pathname.startsWith("/steps/")) {
+          return html(
+            `<title>Steps</title><a id="next" href="${Number(url.pathname.slice(7)) + 1}">next</a> <a id="dead" href="http://127.0.0.1:1/">dead</a>
+             <button id="route" onclick="history.pushState({}, '', '?route=' + history.length)">route</button>`
+          );
+        }
         if (url.pathname === "/framed") return html(`<title>Framed</title><h1>Around it</h1><iframe src="${bank("/widget")}"></iframe>`);
         return html(
           `<title>Shop</title>
@@ -140,6 +146,46 @@ describe.skipIf(!executable)("extension in a real browser", () => {
     await b.cdp.send("Target.closeTarget", { targetId });
   }, T);
 
+  test("tab_back and tab_forward take one step, also over pages without real input", async () => {
+    // Chrome's own buttons skip every page the agent left by a script click or tab_navigate.
+    const { id } = await b.tool("tab_create", { url: shop("/steps/1") });
+    const at = async (path: string) => {
+      await until(async () => {
+        const t = (await b.tool<any[]>("tab_list")).find((x) => x.id === id);
+        return t?.url === shop(path) && (await b.inWorker(`chrome.tabs.get(${id}).then((t) => t.status)`)) === "complete";
+      }, `the tab to show ${path}`);
+    };
+    await at("/steps/1");
+    expect(await b.toolError("tab_back", { tabId: id })).toContain("Nothing to go back to");
+    await b.tool("dom_click", { selector: "#next", tabId: id });
+    await at("/steps/2");
+    await b.tool("tab_navigate", { url: shop("/steps/3"), tabId: id });
+    await at("/steps/3");
+    for (const n of [3, 4]) {
+      await b.tool("dom_click", { selector: "#route", tabId: id }); // the routes of a web app
+      await at(`/steps/3?route=${n}`);
+    }
+    for (const [tool, path] of [
+      ["tab_back", "/steps/3?route=3"],
+      ["tab_back", "/steps/3"],
+      ["tab_back", "/steps/2"],
+      ["tab_back", "/steps/1"],
+      ["tab_forward", "/steps/2"],
+      ["tab_forward", "/steps/3"],
+    ]) {
+      await b.tool(tool, { tabId: id });
+      await at(path);
+    }
+
+    // No script runs on an error page.
+    await b.tool("dom_click", { selector: "#dead", tabId: id });
+    await until(async () => (await b.toolError("page_text", { tabId: id }).catch(() => "")).includes("error page"), "the error page");
+    await b.tool("tab_back", { tabId: id });
+    await at("/steps/3");
+    expect(await b.inWorker(`dbgTabs.get(${id}).attached`)).toBe(false);
+    await b.tool("tab_close", { tabId: id });
+  }, T);
+
   test("the offscreen document can be created and answers", async () => {
     // (Stopping without a recording needs it and touches neither audio nor the clipboard.)
     expect(await b.toolError("tab_audio_record_stop")).toContain("No active tab audio recording");
@@ -189,7 +235,13 @@ describe.skipIf(!executable)("extension in a real browser", () => {
     test("a link leads there: nothing can be read, the agent can go back", async () => {
       await open();
       const { id } = await activeTab();
-      // (Chrome skips a page without real input when going back, so no dom_click here.)
+      // No script and no debugger there, so only Chrome's own button: it skips a page without real input.
+      await b.tool("dom_click", { selector: "#to-bank", tabId: id });
+      await until(() => b.inWorker(`blockedTabs.has(${id})`), "the blocked page to commit");
+      expect(await b.toolError("tab_forward", { tabId: id })).toContain("Site blocked in extension");
+      await b.tool("tab_navigate", { url: shop(), tabId: id });
+      await until(async () => !(await b.inWorker(`blockedTabs.has(${id})`)), "the tab to leave");
+      await open();
       await b.tool("trusted_click", { selector: "#to-bank", tabId: id });
       await until(() => b.inWorker(`blockedTabs.has(${id})`), "the blocked page to commit");
       expect(await b.toolError("page_text", { tabId: id })).toContain("Site blocked in extension");

@@ -203,7 +203,8 @@ On a site the agent may not use:
 - **Tabs:** every command on such a tab fails with `Site blocked in extension: ...`, whether the agent names the
   tab or it is the active one. `tab_list`, `window_list` and `tab_group_list` still show the tab, with
   `blocked: true` and without title and URL. If the agent's own tab ends up there (a link or a redirect), it can
-  only leave: `tab_close`, `tab_navigate` or `tab_back`.
+  only leave: `tab_close`, `tab_navigate` or `tab_back` (which can find no page to return to there:
+  [tools.md](tools.md#tool-notes)).
 - **Opening it** (`tab_create`, `tab_navigate`, `window_create`) is refused.
 - **Frames** of such a site inside an allowed page are listed without URL and cannot be focused.
 - **Running work ends:** when a tab reaches such a site, its debugger sessions (mocking, emulation, traces ...)
