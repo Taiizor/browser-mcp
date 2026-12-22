@@ -761,11 +761,13 @@ async function runBridgeCommand(sock, msg) {
   // ctx.timeoutMs = the server-side timeout of this command (toContent derives its own budget from it)
   // ctx.signal    = aborted by a cancel frame or when the socket goes away
   // ctx.touched   = tabs this command resolved that it may navigate (fallback rule)
+  // ctx.siteTabs  = tabs this command resolved (site rules, checked again on the result)
   const ctx = {
     timeoutMs: Number.isFinite(t) && t > 0 ? t : undefined,
     signal: ac.signal,
     touched: new Set(),
     mayNavigate: !NON_NAVIGATING_ACTIONS.has(normalizeAction(msg.action)),
+    siteTabs: new Set(),
   };
   const key = String(msg.id);
   // host: undefined until the lookup below settles.
@@ -792,7 +794,7 @@ async function runBridgeCommand(sock, msg) {
     } catch {}
   };
   try {
-    const run = handleCommand(msg.action, payload, tabId, ctx);
+    const run = withheldOnBlockedSite(handleCommand(msg.action, payload, tabId, ctx), msg.action, ctx);
     run.catch(() => {});
     // A handler that ignores the signal still answers "cancelled" at once.
     const result = await Promise.race([run, whenAborted(ac.signal)]);
@@ -1552,6 +1554,11 @@ async function installPageHooks(tabId) {
   if (!Number.isInteger(tabId) || tabId < 0) return;
   const full = agentTabs.has(tabId);
   if ((!full && !fallbackTabs.has(tabId)) || !bridgePaired()) return;
+  if (siteRulesActive()) {
+    // A page the agent may not use keeps its native dialogs and private console.
+    const t = await chrome.tabs.get(tabId).catch(() => null);
+    if (!t || !siteAllowed(t.url)) return;
+  }
   const consoleOn = permsLoaded && isAllowed("console_get");
   const jobs = [runInMainWorld(tabId, mcpPageHookMain, [consoleOn])];
   if (full) jobs.push(runInMainWorld(tabId, mcpDialogHookMain, [dialogHookPolicy()]));
@@ -1574,7 +1581,7 @@ async function pushDialogPolicyToAgentTabs() {
   await stateReady;
   if (!bridgePaired()) return;
   const policy = dialogHookPolicy();
-  await Promise.all(Array.from(agentTabs, (id) => runInMainWorld(id, mcpDialogHookMain, [policy])));
+  await Promise.all(Array.from(agentTabs).filter((id) => !blockedTabs.has(id)).map((id) => runInMainWorld(id, mcpDialogHookMain, [policy])));
 }
 
 // Bridge down (closed or never paired) for longer than the grace period:
@@ -1661,8 +1668,14 @@ stateReady.then(() => {
 // MAIN-world hooks injected by the previous instance stay in already open
 // documents. Turn them off everywhere (a no-op where no hook is installed),
 // then re-arm the current agent tabs if the bridge is already up.
+// loadPerms() waits for the reason when the store holds no permission state.
+let noteInstallReason = () => {};
+const installReason = new Promise((resolve) => {
+  noteInstallReason = resolve;
+});
 if (chrome.runtime && chrome.runtime.onInstalled) {
-  chrome.runtime.onInstalled.addListener(() => {
+  chrome.runtime.onInstalled.addListener((details) => {
+    noteInstallReason(String((details && details.reason) || ""));
     chrome.tabs.query({}).then(
       async (ts) => {
         await Promise.all(ts.filter((t) => Number.isInteger(t.id) && t.id >= 0).map((t) => runInMainWorld(t.id, mcpHooksOffMain, [])));
@@ -1678,6 +1691,7 @@ if (chrome.webNavigation && chrome.webNavigation.onCompleted) {
   // navigation also drops the tab's focused frame.
   chrome.webNavigation.onCommitted.addListener((d) => {
     if (d.frameId !== 0) return;
+    permsReady.then(() => onSiteCommit(d.tabId, d.url));
     stateReady.then(() => {
       clearStickyFrame(d.tabId);
       checkFallbackNavigation(d.tabId, d.url);
@@ -1705,6 +1719,7 @@ if (chrome.webNavigation && chrome.webNavigation.onCompleted) {
 async function activeTabId(ctx) {
   const [t] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
   if (!t) throw new Error("No active tab");
+  assertTabAllowed(t, ctx);
   touchTab(ctx, t.id);
   markFallbackTab(t.id, t.url);
   return t.id;
@@ -1779,6 +1794,7 @@ async function resolveStickyFrame(tabId) {
 }
 
 async function ensureContent(tabId, frameId = 0, retries = 4, signal) {
+  await assertFrameSite(tabId, frameId);
   let lastErr = null;
   for (let i = 0; i < retries; i++) {
     throwIfAborted(signal);
@@ -1806,6 +1822,7 @@ async function ensureContent(tabId, frameId = 0, retries = 4, signal) {
 // (page_wait, dom_type with a delay) stops as well.
 let contentCmdSeq = 0;
 async function contentRequest(tabId, frameId, cmd, payload, waitMs, signal) {
+  await assertFrameSite(tabId, frameId);
   throwIfAborted(signal);
   const cmdId = `c${Date.now().toString(36)}-${++contentCmdSeq}`;
   const cancelInContent = () => {
@@ -1922,6 +1939,7 @@ async function dbgMaybeDetach(tabId, st) {
 
 // Transient holder: re-entrant and safe to run concurrently on the same tab.
 async function withDebugger(tabId, fn) {
+  await assertTabSite(tabId);
   const dbg = { tabId };
   await dbgSerial(tabId, async (st) => {
     await dbgEnsureAttached(tabId, st);
@@ -1947,6 +1965,7 @@ async function withDebugger(tabId, fn) {
 // Persistent holder (key: "mock" | "emulation" | "throttle" | "headers" | "perf").
 // Idempotent per key. Returns the debuggee { tabId }.
 async function acquireDebugger(tabId, key) {
+  await assertTabSite(tabId);
   await dbgSerial(tabId, async (st) => {
     await dbgEnsureAttached(tabId, st);
     st.holders.add(String(key));
@@ -2264,7 +2283,7 @@ const MAX_URL = 8192;
 
 chrome.webRequest.onBeforeRequest.addListener(
   (d) => {
-    if (!eventAllowed("network")) return;
+    if (!eventAllowed("network") || !netCaptureAllowed(d)) return;
     sendEvent("network", {
       phase: "request",
       requestId: String(d.requestId),
@@ -2280,7 +2299,7 @@ chrome.webRequest.onBeforeRequest.addListener(
 
 chrome.webRequest.onCompleted.addListener(
   (d) => {
-    if (!eventAllowed("network")) return;
+    if (!eventAllowed("network") || !netCaptureAllowed(d)) return;
     sendEvent("network", {
       phase: "response",
       requestId: String(d.requestId),
@@ -2297,7 +2316,7 @@ chrome.webRequest.onCompleted.addListener(
 );
 
 chrome.webRequest.onErrorOccurred.addListener((d) => {
-  if (!eventAllowed("network")) return;
+  if (!eventAllowed("network") || !netCaptureAllowed(d)) return;
   sendEvent("network", {
     phase: "error",
     requestId: String(d.requestId),
@@ -2313,7 +2332,7 @@ chrome.webRequest.onErrorOccurred.addListener((d) => {
 // (never streamed: the event was already sent).
 chrome.webRequest.onSendHeaders.addListener(
   (d) => {
-    if (!eventAllowed("network")) return;
+    if (!eventAllowed("network") || !netCaptureAllowed(d)) return;
     const log = networkMap.get(String(d.requestId));
     if (log && d.requestHeaders) log.requestHeaders = d.requestHeaders.slice(0, 50);
   },
@@ -2323,7 +2342,7 @@ chrome.webRequest.onSendHeaders.addListener(
 
 chrome.webRequest.onHeadersReceived.addListener(
   (d) => {
-    if (!eventAllowed("network")) return;
+    if (!eventAllowed("network") || !netCaptureAllowed(d)) return;
     const log = networkMap.get(String(d.requestId));
     if (log) {
       if (d.responseHeaders) log.responseHeaders = d.responseHeaders.slice(0, 50);
@@ -2511,6 +2530,7 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
       url: params.response.url || "",
       status: params.response.status || 0,
       mime: params.response.mimeType || "",
+      type: params.type,
     });
     if (sess.netmap.size > 500) {
       const first = sess.netmap.keys().next().value;
@@ -2520,7 +2540,7 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
   }
   if (method === "Network.loadingFinished" && sess) {
     const meta = sess.netmap.get(params.requestId);
-    if (meta && meta.url && !meta.url.startsWith("data:") && spyCaptureAllowed()) {
+    if (meta && meta.url && !meta.url.startsWith("data:") && spyCaptureAllowed() && spySiteAllowed(source.tabId, meta.url, meta.type)) {
       cdpSend({ tabId: source.tabId }, "Network.getResponseBody", { requestId: params.requestId })
         .then((b) => {
           const body = b.body || "";
@@ -2547,7 +2567,7 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
   const route = sess.routes.find((r) => wildcardMatch(r.pattern, url));
   if (!route) {
     // Spy mode: record full request (incl. POST body), then let it through.
-    if (spyCaptureAllowed()) {
+    if (spyCaptureAllowed() && spySiteAllowed(source.tabId, url, params.resourceType)) {
       try {
         const req = params.request || {};
         push(sess.bodies, {
@@ -2585,16 +2605,18 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
         responseHeaders: headers,
         body: strToB64(body),
       }).catch(() => {});
-      sendEvent("network", {
-        phase: "mock",
-        requestId: String(params.requestId),
-        url: capStr(url, MAX_URL),
-        method: (params.request && params.request.method) || "GET",
-        type: params.resourceType,
-        tabId: source.tabId,
-        statusCode: route.status || 200,
-        ts: Date.now(),
-      });
+      if (spySiteAllowed(source.tabId, url, params.resourceType)) {
+        sendEvent("network", {
+          phase: "mock",
+          requestId: String(params.requestId),
+          url: capStr(url, MAX_URL),
+          method: (params.request && params.request.method) || "GET",
+          type: params.resourceType,
+          tabId: source.tabId,
+          statusCode: route.status || 200,
+          ts: Date.now(),
+        });
+      }
     } else if (route.action === "delay") {
       const extra = withHeaders();
       // An explicit 0 means "no delay" (header injection only); 1 s is the
@@ -2626,6 +2648,7 @@ chrome.debugger.onDetach.addListener((source) => {
 
 chrome.tabs.onRemoved.addListener((tabId) => {
   forgetDebugSessions(tabId);
+  blockedTabs.delete(tabId);
   const hadDbg = dbgTabs.delete(tabId);
   eventRate.delete(tabId);
   tabTouch.delete(tabId);
@@ -2640,6 +2663,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 if (chrome.tabs.onReplaced) {
   chrome.tabs.onReplaced.addListener((addedTabId, removedTabId) => {
     stickyFrames.delete(removedTabId);
+    if (blockedTabs.delete(removedTabId)) blockedTabs.add(addedTabId);
     const fallbackOrigin = fallbackTabs.get(removedTabId);
     const wasFallback = fallbackTabs.delete(removedTabId);
     if (agentTabs.delete(removedTabId)) {
@@ -2654,8 +2678,370 @@ if (chrome.tabs.onReplaced) {
   });
 }
 
+// ---------- site rules ----------
+// Which sites the agent may use. The user sets them in the popup's Sites tab;
+// the agent can neither change nor (in "block" mode) list them.
+//   mode "block" (default): every site except the entries of `block`
+//   mode "allow": only the entries of `allow`
+// An entry is a host name and covers its subdomains. Stored in
+// chrome.storage.local "mcpSites" and read together with the permission
+// switches; the in-memory copy is authoritative, a foreign write to the key is
+// overwritten. Enforced where every command passes (handleCommand,
+// activeTabId, contentRequest, withDebugger / acquireDebugger, the event
+// buffers), plus in the handlers that return data of sites without going
+// through a tab (cookies, history, downloads, bookmarks, closed tabs).
+// js_evaluate and cdp_send stay as powerful as the page they run in.
+const SITES_MAX = 500;
+const SITE_NOTE = "Site rules are on: entries of sites the agent may not use are left out";
+let siteRules = { mode: "block", block: new Set(), allow: new Set() };
+// Tabs whose main frame shows a site the agent may not use. Only the event
+// listeners rely on it (they cannot ask for the tab first); commands look the
+// tab up. Kept by onSiteCommit and refreshBlockedTabs.
+const blockedTabs = new Set();
+
+function trimHostDots(host) {
+  return String(host || "").toLowerCase().replace(/\.+$/, "");
+}
+
+// Host name of one entry as typed or pasted ("example.com", "*.example.com",
+// "https://example.com:8443/path"), or "" when it names no site.
+function parseSiteEntry(input) {
+  let s = typeof input === "string" ? input.trim() : "";
+  if (!s || s.length > 2048 || /\s/.test(s)) return "";
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) {
+    if (!/^https?:/i.test(s)) return "";
+  } else {
+    s = s.replace(/^(?:\*\.|\.)/, "");
+    if (/^[^/?#]*@/.test(s) || /^\d+$/.test(s)) return "";
+    if (/^[0-9a-f:]*:[0-9a-f:]*:[0-9a-f:.]*$/i.test(s)) s = `[${s}]`; // a bare IPv6 address
+    s = `http://${s}`;
+  }
+  let host = "";
+  try {
+    host = trimHostDots(new URL(s).hostname);
+  } catch {
+    return "";
+  }
+  // (URL accepts "*" and other characters no real host has.)
+  if (/^\[[0-9a-f:.]+\]$/.test(host)) return host;
+  return host.length <= 253 && /^[a-z0-9_-]+(?:\.[a-z0-9_-]+)*$/.test(host) ? host : "";
+}
+
+function parseStoredSites(raw) {
+  const o = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+  const list = (v) => new Set((Array.isArray(v) ? v : []).map(parseSiteEntry).filter(Boolean).slice(0, SITES_MAX));
+  return { mode: o.mode === "allow" ? "allow" : "block", block: list(o.block), allow: list(o.allow) };
+}
+
+function sitesPayload(rules = siteRules) {
+  return { mode: rules.mode, block: Array.from(rules.block), allow: Array.from(rules.allow) };
+}
+
+function sitesKey(rules) {
+  return JSON.stringify([rules.mode, Array.from(rules.block), Array.from(rules.allow)]);
+}
+
+function siteRulesActive() {
+  return siteRules.mode === "allow" || siteRules.block.size > 0;
+}
+
+// Pages that belong to no site: blank and browser pages, data: documents.
+const SITELESS_SCHEME_RE =
+  /^(?:about|data|javascript|chrome|chrome-extension|chrome-search|chrome-error|chrome-untrusted|devtools|edge|extension|brave|opera|vivaldi):/i;
+
+// Host of a URL; null when it belongs to no site, "" when it has no host the
+// rules could name (file:, unknown schemes): allowed in "block" mode only.
+function siteOfUrl(url) {
+  let s = String(url || "").trim();
+  while (/^(?:view-source|blob|filesystem):/i.test(s)) s = s.slice(s.indexOf(":") + 1);
+  if (!s || SITELESS_SCHEME_RE.test(s)) return null;
+  try {
+    const u = new URL(s);
+    return /^(?:https?|wss?|ftp):$/.test(u.protocol) ? trimHostDots(u.hostname) : "";
+  } catch {
+    return "";
+  }
+}
+
+// The host itself or a parent domain is listed. A single label ("com",
+// "intranet") covers only that exact host, except localhost.
+function siteListHas(list, host) {
+  if (list.has(host)) return true;
+  for (let i = host.indexOf("."); i >= 0; i = host.indexOf(".", i + 1)) {
+    const parent = host.slice(i + 1);
+    if ((parent.includes(".") || parent === "localhost") && list.has(parent)) return true;
+  }
+  return false;
+}
+
+function hostAllowed(host) {
+  if (siteRules.mode === "allow") return !!host && siteListHas(siteRules.allow, host);
+  return !host || !siteListHas(siteRules.block, host);
+}
+
+function siteAllowed(url) {
+  if (!siteRulesActive()) return true;
+  const site = siteOfUrl(url);
+  return site === null || hostAllowed(site);
+}
+
+// A cookie belongs to its Domain: ".example.com" to example.com, also when
+// only a subdomain of it is listed.
+function cookieAllowed(c) {
+  return !siteRulesActive() || hostAllowed(trimHostDots(String((c && c.domain) || "").replace(/^\./, "")));
+}
+
+// A request or download belongs to the page that made it. "block" mode also
+// drops requests other pages send to a blocked site; "allow" mode keeps what
+// an allowed page loads from elsewhere (CDNs, APIs).
+function requestAllowed(pageUrl, url) {
+  if (!siteRulesActive()) return true;
+  if (siteRules.mode === "allow") return siteAllowed(siteOfUrl(pageUrl) === null ? url : pageUrl);
+  return siteAllowed(pageUrl) && siteAllowed(url);
+}
+
+function downloadAllowed(d) {
+  return requestAllowed(d.referrer, d.url) && (siteRules.mode === "allow" || siteAllowed(d.finalUrl));
+}
+
+// The agent named the site itself, or gets only a tab / item id: the message
+// never tells it which site the user protects.
+function siteBlockedError(subject) {
+  return new Error(`Site blocked in extension: ${subject} (the user's site rules; only the user can change them, in the extension popup)`);
+}
+
+function assertUrlSite(url) {
+  if (!siteAllowed(url)) throw siteBlockedError(`the agent may not use ${siteOfUrl(url) || capStr(url, 100)}`);
+}
+
+function tabBlocked(t) {
+  return !!t && siteRulesActive() && !(siteAllowed(t.url) && siteAllowed(t.pendingUrl));
+}
+
+const tabBlockedError = (tabId) => siteBlockedError(`tab ${tabId} shows a site the agent may not use`);
+
+// Ways to get off a blocked page: allowed in the agent's own tabs.
+const SITE_LEAVE_ACTIONS = new Set(["tab_close", "tab_navigate", "tab_back"]);
+
+function assertTabAllowed(t, ctx) {
+  if (ctx && ctx.siteTabs) ctx.siteTabs.add(t.id);
+  if (tabBlocked(t) && !(ctx && ctx.siteLeave && agentTabs.has(t.id))) throw tabBlockedError(t.id);
+}
+
+// A tab that is gone passes: there is nothing to protect, and the command
+// reports it in its own words.
+async function assertTabSite(tabId, ctx) {
+  if (ctx && ctx.siteTabs) ctx.siteTabs.add(tabId);
+  if (!siteRulesActive()) return;
+  let t = null;
+  try {
+    t = await chrome.tabs.get(tabId);
+  } catch {}
+  if (t) assertTabAllowed(t, ctx);
+}
+
+// A blank, srcdoc or data: frame shows what the page around it wrote.
+function frameAllowed(f, frames) {
+  let cur = f;
+  for (let i = 0; cur && i < 50; i++) {
+    if (siteOfUrl(cur.url) !== null) return siteAllowed(cur.url);
+    const parentId = cur.parentFrameId;
+    cur = parentId >= 0 ? frames.find((x) => x.frameId === parentId) : null;
+  }
+  return true;
+}
+
+async function assertFrameSite(tabId, frameId) {
+  if (!siteRulesActive()) return;
+  await assertTabSite(tabId);
+  if (!frameId) return;
+  let frames = [];
+  try {
+    frames = (await chrome.webNavigation.getAllFrames({ tabId })) || [];
+  } catch {}
+  const f = frames.find((x) => x.frameId === frameId);
+  if (f && !frameAllowed(f, frames)) throw siteBlockedError(`frame ${frameId} of tab ${tabId} shows a site the agent may not use`);
+}
+
+// Tab as the listing commands return it.
+function tabView(t, withWindow) {
+  const blocked = tabBlocked(t);
+  const v = { id: t.id, title: blocked ? "" : t.title, url: blocked ? "" : t.url, active: t.active };
+  if (withWindow) v.windowId = t.windowId;
+  if (blocked) v.blocked = true;
+  return v;
+}
+
+function withSiteNote(res) {
+  if (siteRulesActive()) res.note = SITE_NOTE;
+  return res;
+}
+
+async function assertDownloadSite(id) {
+  if (!siteRulesActive()) return;
+  const [d] = await chrome.downloads.search({ id });
+  if (d && !downloadAllowed(d)) throw siteBlockedError(`download ${id} belongs to a site the agent may not use`);
+}
+
+const closedTabs = (s) => (s.tab ? [s.tab] : (s.window && s.window.tabs) || []);
+
+// A recently closed session without its blocked tabs; null when none is left.
+function closedSessionView(s) {
+  if (!siteRulesActive()) return s;
+  const tabs = closedTabs(s).filter((t) => siteAllowed(t.url));
+  if (!tabs.length) return null;
+  return s.window ? { ...s, window: { ...s.window, tabs } } : s;
+}
+
+// sessions_restore brings a closed tab or a whole window back (without an id:
+// the last one closed). Only while site rules are on.
+async function assertClosedSessionSite(sessionId) {
+  const list = (await chrome.sessions.getRecentlyClosed()) || [];
+  let tabs = null;
+  if (!sessionId) tabs = list.length ? closedTabs(list[0]) : [];
+  for (const s of sessionId ? list : []) {
+    if (s.window && s.window.sessionId === sessionId) tabs = closedTabs(s);
+    else tabs = tabs || closedTabs(s).filter((t) => t.sessionId === sessionId);
+    if (tabs.length) break;
+    tabs = null;
+  }
+  if (!tabs) throw siteBlockedError(`session ${capStr(sessionId, 50)} is not a recently closed one, so its sites are unknown`);
+  if (!tabs.every((t) => siteAllowed(t.url))) throw siteBlockedError("the closed session contains a site the agent may not use");
+}
+
+// Commands that hand page data back although they are not in
+// NON_NAVIGATING_ACTIONS.
+const SITE_DATA_ACTIONS = new Set(["js_evaluate", "cdp_send", "network_response_body", "session_state_save", "perf_web_vitals"]);
+
+// The page may move to a blocked site (or the user may block it) while a
+// command reads it: the outcome is withheld then, errors included.
+async function withheldOnBlockedSite(run, action, ctx) {
+  const settled = await run.then(
+    (value) => ({ value }),
+    (error) => ({ error })
+  );
+  const a = normalizeAction(action);
+  if (siteRulesActive() && (ctx.mayNavigate === false || SITE_DATA_ACTIONS.has(a))) {
+    for (const id of ctx.siteTabs) await assertTabSite(id);
+  }
+  if ("error" in settled) throw settled.error;
+  return settled.value;
+}
+
+// Raw CDP reaches past the tab in these domains. A guard against accidents,
+// not a boundary: with Power on, the agent can run any code in allowed pages.
+const CDP_SITE_GUARD_RE =
+  /^(?:(?:storage|target|browser|indexeddb|domstorage|cachestorage)\..*|network\.(?:getallcookies|getcookies|setcookies?|deletecookies|clearbrowsercookies|clearbrowsercache|loadnetworkresource)|page\.getnavigationhistory)$/i;
+
+function assertCdpSite(method, params) {
+  if (!siteRulesActive()) return;
+  if (CDP_SITE_GUARD_RE.test(String(method || ""))) throw siteBlockedError(`${capStr(method, 80)} reaches beyond the tab's site`);
+  if (/^page\.navigate$/i.test(String(method || ""))) assertUrlSite(params && params.url);
+}
+
+// webRequest details -> may this request be recorded? (d.initiator: the origin
+// of the document that made it.)
+function netCaptureAllowed(d) {
+  if (!siteRulesActive()) return true;
+  if (d.type === "main_frame") return siteAllowed(d.url);
+  return !blockedTabs.has(d.tabId) && requestAllowed(d.initiator, d.url);
+}
+
+// The same for requests and bodies seen through the debugger (CDP resource type).
+function spySiteAllowed(tabId, url, type) {
+  if (!siteRulesActive()) return true;
+  if (type === "Document") return siteAllowed(url);
+  return !blockedTabs.has(tabId) && (siteRules.mode === "allow" || siteAllowed(url));
+}
+
+// What must not go on in a tab that shows a blocked site: debugger sessions
+// (mocking, emulation, tracing, ...) and an audio recording.
+async function releaseBlockedTab(tabId) {
+  const st = dbgTabs.get(tabId);
+  if ((st && st.holders.size) || Array.from(debugSessionKinds.values()).some((k) => k.sessions.has(tabId))) {
+    await teardownTabDebugSessions(tabId).catch(() => {});
+  }
+  await releaseAudioRecordings((id) => id === tabId).catch(() => {});
+}
+
+// Main-frame commit. (No page hooks go into a blocked page: installPageHooks.)
+function onSiteCommit(tabId, url) {
+  if (siteAllowed(url)) {
+    blockedTabs.delete(tabId);
+    return;
+  }
+  blockedTabs.add(tabId);
+  releaseBlockedTab(tabId);
+}
+
+// Worker start and rule changes: which open tabs show a blocked site now.
+async function refreshBlockedTabs() {
+  let tabs = [];
+  if (siteRulesActive()) {
+    try {
+      tabs = await chrome.tabs.query({});
+    } catch {}
+  }
+  const now = new Set(tabs.filter((t) => Number.isInteger(t.id) && !siteAllowed(t.url)).map((t) => t.id));
+  const added = Array.from(now).filter((id) => !blockedTabs.has(id));
+  blockedTabs.clear();
+  for (const id of now) blockedTabs.add(id);
+  await stateReady;
+  for (const id of added) {
+    if (hookedTabs().has(id)) runInMainWorld(id, mcpHooksOffMain, []);
+    releaseBlockedTab(id);
+  }
+}
+
+// Nothing recorded under looser rules stays readable, here or in the server.
+function dropRecordedData() {
+  consoleLogs.length = 0;
+  networkLogs.length = 0;
+  networkMap.clear();
+  dialogEvents.length = 0;
+  for (const s of fetchSessions.values()) s.bodies.length = 0;
+  for (const id of Array.from(traceStore.keys())) bg2cDropTrace(id);
+  if (paired) sendWs({ type: "event", kind: "sites", data: { reset: true } });
+}
+
+function saveSites() {
+  try {
+    Promise.resolve(chrome.storage.local.set({ mcpSites: sitesPayload() })).catch(() => {});
+  } catch {}
+}
+
+// Popup only (mcp-sites-set): { mode?, add?, remove? }; add and remove change
+// the list of the resulting mode. Resolves { ok, host?, error?, sites }.
+async function changeSites(msg) {
+  const next = { mode: siteRules.mode, block: new Set(siteRules.block), allow: new Set(siteRules.allow) };
+  if (msg.mode === "block" || msg.mode === "allow") next.mode = msg.mode;
+  const list = next[next.mode];
+  const out = { ok: true };
+  if (msg.remove !== undefined) list.delete(String(msg.remove));
+  if (msg.add !== undefined) {
+    out.host = parseSiteEntry(msg.add);
+    if (!out.host) return { ok: false, error: "invalid", sites: sitesPayload() };
+    if (list.size >= SITES_MAX && !list.has(out.host)) return { ok: false, error: "full", sites: sitesPayload() };
+    list.add(out.host);
+  }
+  if (sitesKey(next) !== sitesKey(siteRules)) {
+    const tighter =
+      next.mode !== siteRules.mode ||
+      Array.from(next.block).some((h) => !siteRules.block.has(h)) ||
+      Array.from(siteRules.allow).some((h) => !next.allow.has(h));
+    siteRules = next;
+    saveSites();
+    if (tighter) dropRecordedData();
+    await refreshBlockedTabs();
+    refreshAgentHooks();
+  }
+  out.sites = sitesPayload();
+  return out;
+}
+
 // ---------- permission catalog (shared source with the popup) ----------
-// Category -> action list. Default: all enabled.
+// Category -> action list. A fresh install starts with the popup's Standard
+// profile: every category on except HIGH_RISK_CATS (see loadPerms).
 const PERM_CATS = [
   { id: "tabs", title: "Tabs & Windows", actions: ["tabs_list", "tab_create", "tab_duplicate", "tab_close", "tab_activate", "tab_navigate", "tab_reload", "tab_back", "tab_forward", "tab_pin", "tab_mute", "window_list", "window_create", "window_focus", "browser_close", "frame_list", "frame_focus", "frame_clear", "tab_group_create", "tab_group_list", "tab_group_update", "tab_group_ungroup"] },
   { id: "read", title: "Page: Read", actions: ["page_snapshot", "page_html", "page_text", "dom_query", "page_find", "page_wait", "page_axtree"] },
@@ -2681,6 +3067,8 @@ const PERM_CATS = [
 ];
 const PERM_ALL = PERM_CATS.flatMap((c) => c.actions);
 const PERM_ALL_SET = new Set(PERM_ALL);
+// Same ids as HIGH_RISK_CATS in popup.js (parity.test.ts compares the two).
+const HIGH_RISK_CATS = new Set(["power", "cookies", "storage", "sessions", "clipboard", "browsing_data", "system"]);
 
 // Routed actions outside the catalog. The gate in handleCommand is an
 // allow-list: an action that is neither in PERM_ALL (after normalizeAction)
@@ -2741,8 +3129,8 @@ function resolvePermNames(name) {
   return PERM_ALIASES[name] ? PERM_ALIASES[name].slice() : [];
 }
 
-// Disabled actions (default: all enabled). Persisted in chrome.storage.local
-// "mcpDisabled", next to "mcpKnownActions" (the catalog the user last saw).
+// Disabled actions. Persisted in chrome.storage.local "mcpDisabled", next to
+// "mcpKnownActions" (the catalog the user last saw).
 let disabledActions = new Set();
 let permsLoaded = false;
 // Actions the agent switched off itself (bridge perm_set) that the user has
@@ -2752,12 +3140,53 @@ let permsLoaded = false;
 // authoritative, a foreign write to the key is overwritten.
 let agentDisabledActions = new Set();
 
+// A store without permission state belongs either to a fresh install or to an
+// upgrade from 0.3.5 or older whose user never touched a switch (that release
+// stored nothing until then). onInstalled tells them apart: "install" starts
+// with the Standard profile, an upgrade keeps everything on. When no reason
+// arrives (the worker died before its first write), only a completely empty
+// store counts as fresh.
+const INSTALL_REASON_WAIT_MS = 2000;
+
+function isFreshInstall(reason, storedKeys) {
+  if (reason === "install") return true;
+  if (reason === "update") return false;
+  return storedKeys.length === 0;
+}
+
+function standardProfileDisabled() {
+  return new Set(PERM_CATS.filter((c) => HIGH_RISK_CATS.has(c.id)).flatMap((c) => c.actions));
+}
+
 async function loadPerms() {
+  let got;
   try {
-    const got = await chrome.storage.local.get(["mcpDisabled", "mcpKnownActions", "mcpAgentDisabled"]);
-    const arr = got && got.mcpDisabled;
+    got = (await chrome.storage.local.get(null)) || {};
+  } catch (e) {
+    // The user's switches are unknown: everything stays off for this run (in
+    // memory only) instead of falling back to more than the user allowed.
+    console.warn("[mcp] could not read the permission switches, everything is off:", e && e.message ? e.message : e);
+    disabledActions = new Set(PERM_ALL);
+    siteRules = parseStoredSites({ mode: "allow" }); // no site at all
+    permsLoaded = true;
+    return;
+  }
+  siteRules = parseStoredSites(got.mcpSites);
+  try {
+    const arr = got.mcpDisabled;
+    const storedKnown = got.mcpKnownActions;
+    if (!Array.isArray(arr) && !Array.isArray(storedKnown)) {
+      const reason = await Promise.race([installReason, new Promise((r) => setTimeout(() => r(""), INSTALL_REASON_WAIT_MS))]);
+      if (isFreshInstall(reason, Object.keys(got))) {
+        disabledActions = standardProfileDisabled();
+        const off = Array.from(disabledActions);
+        noteOwnPermWrite(off);
+        await chrome.storage.local.set({ mcpDisabled: off, mcpKnownActions: PERM_ALL.slice() });
+        permsLoaded = true;
+        return;
+      }
+    }
     const next = new Set(Array.isArray(arr) ? arr.filter((a) => PERM_ALL_SET.has(a)) : []);
-    const storedKnown = got && got.mcpKnownActions;
     const known = new Set(Array.isArray(storedKnown) ? storedKnown.filter((a) => typeof a === "string") : KNOWN_ACTIONS_0_3_5);
     // Actions new since the last run start disabled when the user had
     // switched off every previously known action of their category (a
@@ -2771,7 +3200,7 @@ async function loadPerms() {
       added = true;
     }
     disabledActions = next;
-    const agentArr = got && got.mcpAgentDisabled;
+    const agentArr = got.mcpAgentDisabled;
     agentDisabledActions = new Set(Array.isArray(agentArr) ? agentArr.filter((a) => PERM_ALL_SET.has(a) && next.has(a)) : []);
     const knownChanged = !Array.isArray(storedKnown) || storedKnown.length !== PERM_ALL.length || PERM_ALL.some((a) => !known.has(a));
     if (added || knownChanged) {
@@ -2871,6 +3300,9 @@ function setDisabled(next, persist) {
 }
 
 const permsReady = loadPerms();
+permsReady.then(() => {
+  if (siteRulesActive()) refreshBlockedTabs();
+});
 if (chrome.storage && chrome.storage.onChanged) {
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== "local") return;
@@ -2901,6 +3333,8 @@ if (chrome.storage && chrome.storage.onChanged) {
     if (changes.mcpAgentDisabled && permsLoaded && !sameActionList(changes.mcpAgentDisabled.newValue, agentDisabledActions)) {
       saveAgentDisabled();
     }
+    // mcpSites: the same (compared as parsed: storage may reorder object keys).
+    if (changes.mcpSites && permsLoaded && sitesKey(parseStoredSites(changes.mcpSites.newValue)) !== sitesKey(siteRules)) saveSites();
     // mcpPort is deliberately not applied from storage: the popup's
     // mcp-port-set message (extension pages only) calls setPort() itself, and
     // a storage write from an untrusted context must not redirect the bridge
@@ -2952,6 +3386,7 @@ function onPageEvent(type, entry, sender) {
   if (!entry || typeof entry !== "object" || Array.isArray(entry)) return;
   if (!rateOk(tabId)) return;
   const url = capStr(sender.url || sender.tab.url || "", 2048);
+  if (!siteAllowed(url)) return;
   if (type === "mcp-console") {
     if (typeof entry.text !== "string") return;
     sendEvent("console", {
@@ -3037,6 +3472,8 @@ const PRIVILEGED_MSGS = new Set([
   "mcp-port-set",
   "mcp-perms-get",
   "mcp-perms-set",
+  "mcp-sites-get",
+  "mcp-sites-set",
   "mcp-repair",
   "mcp-forget-pairing",
   "mcp-stop-all",
@@ -3147,6 +3584,16 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       setDisabled(next, true);
       sendResponse({ ok: true, disabled: Array.from(disabledActions), agentDisabled: Array.from(agentDisabledActions) });
     });
+    return true;
+  }
+  if (msg.type === "mcp-sites-get") {
+    permsReady.then(() => sendResponse(sitesPayload()));
+    return true;
+  }
+  if (msg.type === "mcp-sites-set") {
+    permsReady
+      .then(() => changeSites(msg))
+      .then(sendResponse, () => sendResponse({ ok: false, error: "failed", sites: sitesPayload() }));
     return true;
   }
   if (msg.type === "mcp-stop-all") {
@@ -3274,6 +3721,7 @@ function bg2bCookieSetDetails(c) {
   // keep the given url (port, scheme) when it points at that host (or, for a
   // domain cookie, at a subdomain of it).
   const targetHost = (host || u.hostname).toLowerCase();
+  if (!cookieAllowed({ domain: targetHost })) throw siteBlockedError(`the agent may not use ${capStr(targetHost, 253)}`);
   const uh = u ? u.hostname.toLowerCase() : "";
   const base = u && (uh === targetHost || (!hostOnly && uh.endsWith("." + targetHost))) ? u : null;
   const scheme = secure ? "https:" : base ? base.protocol : "http:";
@@ -3507,6 +3955,11 @@ async function bg2bOffscreen(msg, what) {
 let audioDiscards = 0;
 async function discardAudioRecordings() {
   audioDiscards++;
+  await releaseAudioRecordings(() => true);
+}
+
+// Releases the recordings of the tabs `match` accepts.
+async function releaseAudioRecordings(match) {
   const off = chrome.offscreen;
   try {
     if (!off || (off.hasDocument && !(await off.hasDocument()))) return;
@@ -3523,7 +3976,7 @@ async function discardAudioRecordings() {
   for (const r of Array.isArray(list.recordings) ? list.recordings : []) if (r) ids.add(r.tabId);
   await Promise.all(
     Array.from(ids)
-      .filter((id) => Number.isInteger(id))
+      .filter((id) => Number.isInteger(id) && match(id))
       .map(async (tabId) => {
         try {
           await chrome.runtime.sendMessage({ type: "mcp-offscreen-audio-release", tabId });
@@ -3568,6 +4021,7 @@ const BG2A_READY_RANK = { loading: 0, interactive: 1, complete: 2 };
 // Main-frame state of a tab: committed URL + readyState (best effort).
 async function bg2aTabState(tabId, wantReady) {
   const tab = await chrome.tabs.get(tabId); // throws when the tab is gone
+  if (tabBlocked(tab)) throw tabBlockedError(tabId);
   const url = tab.url || "";
   let ready = tab.status === "complete" ? "complete" : "loading";
   if (wantReady === "interactive" && ready !== "complete") {
@@ -4862,8 +5316,11 @@ async function handleCommand(action, payload, tabId, ctx = {}) {
       }
     }
   }
-  // An explicitly targeted tab is under automation from now on.
+  // An explicitly targeted tab is under automation from now on, unless the
+  // site rules put its page off limits (activeTabId checks the fallback tab).
+  ctx.siteLeave = SITE_LEAVE_ACTIONS.has(action);
   if (Number.isInteger(tabId) && tabId >= 0) {
+    await assertTabSite(tabId, ctx);
     markAgentTab(tabId);
     touchTab(ctx, tabId);
   }
@@ -4878,6 +5335,8 @@ async function handleCommand(action, payload, tabId, ctx = {}) {
         })),
         disabled: Array.from(disabledActions),
         requires: REQUIRES,
+        // Which sites are blocked is not told, only that some are.
+        siteRules: siteRules.mode === "allow" ? { mode: "allow", allow: Array.from(siteRules.allow) } : { mode: "block", active: siteRulesActive() },
       };
     }
     case "perm_set": {
@@ -4896,10 +5355,11 @@ async function handleCommand(action, payload, tabId, ctx = {}) {
     case "tab_list":
     case "tabs_list": {
       const tabs = await chrome.tabs.query({});
-      return tabs.map((t) => ({ id: t.id, title: t.title, url: t.url, active: t.active, windowId: t.windowId }));
+      return tabs.map((t) => tabView(t, true));
     }
     case "tab_create": {
       const url = payload.url ? bg2aNormalizeUrl(payload.url) : "about:blank";
+      assertUrlSite(url);
       const t = await chrome.tabs.create({ url: url || "about:blank", active: payload.active !== false });
       return { id: t.id, url: t.pendingUrl || t.url || url };
     }
@@ -4931,6 +5391,7 @@ async function handleCommand(action, payload, tabId, ctx = {}) {
       const id = tabId ?? (await activeTabId(ctx));
       const url = bg2aNormalizeUrl(payload.url);
       if (!url) throw new Error("url is required");
+      assertUrlSite(url);
       await chrome.tabs.update(id, { url });
       return { ok: true, id, url };
     }
@@ -4955,6 +5416,7 @@ async function handleCommand(action, payload, tabId, ctx = {}) {
       if (!Array.isArray(payload.tabIds) || payload.tabIds.length === 0) {
         throw new Error("tabIds array is required");
       }
+      for (const id of payload.tabIds) await assertTabSite(id, ctx);
       const groupId = await chrome.tabs.group({ tabIds: payload.tabIds });
       const props = {};
       if (payload.title !== undefined) props.title = payload.title;
@@ -4979,7 +5441,7 @@ async function handleCommand(action, payload, tabId, ctx = {}) {
           return {
             ...g,
             tabIds: tabs.map((t) => t.id),
-            tabs: tabs.map((t) => ({ id: t.id, title: t.title, url: t.url, active: t.active })),
+            tabs: tabs.map((t) => tabView(t)),
           };
         })
       );
@@ -4998,6 +5460,7 @@ async function handleCommand(action, payload, tabId, ctx = {}) {
       if (!Array.isArray(payload.tabIds) || payload.tabIds.length === 0) {
         throw new Error("tabIds array is required");
       }
+      for (const id of payload.tabIds) await assertTabSite(id, ctx);
       await chrome.tabs.ungroup(payload.tabIds);
       return { ok: true, tabIds: payload.tabIds };
     }
@@ -5170,6 +5633,12 @@ async function handleCommand(action, payload, tabId, ctx = {}) {
         };
       }
       let dataUrl;
+      // captureVisibleTab takes whatever tab the window shows by then.
+      const stillShown = async () => {
+        if (!siteRulesActive()) return;
+        const [shown] = await chrome.tabs.query({ active: true, windowId: t.windowId });
+        if (!shown || shown.id !== id) throw new Error(`Another tab was opened while tab ${id} was captured; the screenshot was discarded, try again`);
+      };
       try {
         dataUrl = await chrome.tabs.captureVisibleTab(t.windowId, { format: "png" });
       } catch (first) {
@@ -5190,6 +5659,7 @@ async function handleCommand(action, payload, tabId, ctx = {}) {
           }
         }
       }
+      await stillShown();
       return { tabId: id, dataUrl, note: "visible-tab base64 dataUrl (the AI can view this image)" };
     }
 
@@ -5228,7 +5698,9 @@ async function handleCommand(action, payload, tabId, ctx = {}) {
       // no time limit, so stop and release it here instead of leaving the tab
       // recorded.
       const aborted = !!(ctx && ctx.signal && ctx.signal.aborted);
-      if (aborted || audioDiscards !== discards) {
+      // (or the tab reached a blocked site before there was a recording to release)
+      const offLimits = siteRulesActive() && tabBlocked(await chrome.tabs.get(id).catch(() => null));
+      if (aborted || offLimits || audioDiscards !== discards) {
         try {
           await bg2bOffscreen({ type: "mcp-offscreen-audio-stop", tabId: id }, "stop the tab audio recording");
         } catch {}
@@ -5236,6 +5708,7 @@ async function handleCommand(action, payload, tabId, ctx = {}) {
           await chrome.runtime.sendMessage({ type: "mcp-offscreen-audio-release", tabId: id });
         } catch {}
         if (aborted) throw cancelledError();
+        if (offLimits) throw tabBlockedError(id);
         throw new Error("Tab audio recording was switched off in the extension while it started; the recording was discarded");
       }
       return { ok: true, tabId: id, recording: true, startedAt: res.startedAt, mimeType: res.mimeType };
@@ -5261,6 +5734,7 @@ async function handleCommand(action, payload, tabId, ctx = {}) {
         if (ids.length > 1) throw new Error(`Several tab audio recordings are active (tabs ${ids.join(", ")}); pass tabId`);
         id = ids[0];
       }
+      await assertTabSite(id, ctx);
       // Stop keeps the data in the offscreen document until it is released;
       // it is fetched in chunks (raw chunk size divisible by 3, so the base64
       // parts concatenate into one valid string).
@@ -5356,6 +5830,7 @@ async function handleCommand(action, payload, tabId, ctx = {}) {
       const entryTab = pick("tabId");
       if (!url) throw new Error("requestId not found, list with network_requests");
       const targetTab = Number.isInteger(tabId) ? tabId : Number.isInteger(entryTab) && entryTab >= 0 ? entryTab : null;
+      if (targetTab !== null) await assertTabSite(targetTab, ctx);
       // 1) recorded response body (network_mock_start session on that tab)
       const sess = targetTab !== null ? fetchSessions.get(targetTab) : null;
       if (sess && Array.isArray(sess.bodies)) {
@@ -5473,8 +5948,8 @@ async function handleCommand(action, payload, tabId, ctx = {}) {
       if (payload.domain) q.domain = payload.domain;
       if (payload.url) q.url = payload.url;
       if (payload.name) q.name = payload.name;
-      const all = await chrome.cookies.getAll(q);
-      return {
+      const all = (await chrome.cookies.getAll(q)).filter(cookieAllowed);
+      return withSiteNote({
         count: all.length,
         cookies: all.map((c) => ({
           name: c.name,
@@ -5486,11 +5961,13 @@ async function handleCommand(action, payload, tabId, ctx = {}) {
           sameSite: c.sameSite,
           expirationDate: c.expirationDate,
         })),
-      };
+      });
     }
     case "cookies_get": {
       if (!payload.name || !payload.url) throw new Error("name and url are required for cookies_get");
+      assertUrlSite(payload.url);
       const cookie = await chrome.cookies.get({ url: payload.url, name: payload.name });
+      if (cookie && !cookieAllowed(cookie)) return withSiteNote({ ok: true, found: false, cookie: null });
       return { ok: true, found: !!cookie, cookie };
     }
     case "cookies_set": {
@@ -5502,6 +5979,8 @@ async function handleCommand(action, payload, tabId, ctx = {}) {
         path: payload.path || "/",
       };
       if (payload.domain) details.domain = payload.domain;
+      assertUrlSite(payload.url);
+      if (payload.domain && !cookieAllowed({ domain: payload.domain })) throw siteBlockedError(`the agent may not use ${capStr(payload.domain, 253)}`);
       if (payload.secure !== undefined) details.secure = payload.secure;
       if (payload.httpOnly !== undefined) details.httpOnly = payload.httpOnly;
       // "unspecified" = no SameSite attribute; SameSite=None needs Secure.
@@ -5520,6 +5999,12 @@ async function handleCommand(action, payload, tabId, ctx = {}) {
     }
     case "cookies_delete": {
       if (!payload.name || !payload.url) throw new Error("name and url are required for cookies_delete");
+      assertUrlSite(payload.url);
+      if (siteRulesActive()) {
+        // (a parent domain's cookie, in "allow" mode)
+        const c = await chrome.cookies.get({ url: payload.url, name: payload.name });
+        if (c && !cookieAllowed(c)) return withSiteNote({ ok: true, removed: false });
+      }
       const removed = await chrome.cookies.remove({ url: payload.url, name: payload.name });
       return { ok: true, removed: !!removed };
     }
@@ -5530,7 +6015,7 @@ async function handleCommand(action, payload, tabId, ctx = {}) {
       if (!domain && !url && payload.all !== true) {
         throw new Error("cookies_clear needs a domain or url filter; pass all:true to delete every cookie in the browser");
       }
-      const all = await chrome.cookies.getAll(domain ? { domain } : url ? { url } : {});
+      const all = (await chrome.cookies.getAll(domain ? { domain } : url ? { url } : {})).filter(cookieAllowed);
       let n = 0;
       let failed = 0;
       const errors = [];
@@ -5549,14 +6034,14 @@ async function handleCommand(action, payload, tabId, ctx = {}) {
       }
       const out = { ok: true, removed: n, matched: all.length };
       if (failed) Object.assign(out, { failed, errors });
-      return out;
+      return withSiteNote(out);
     }
     case "cookies_export": {
       const q = {};
       if (payload.domain) q.domain = payload.domain;
       if (payload.url) q.url = payload.url;
-      const all = await chrome.cookies.getAll(q);
-      return { count: all.length, cookies: all };
+      const all = (await chrome.cookies.getAll(q)).filter(cookieAllowed);
+      return withSiteNote({ count: all.length, cookies: all });
     }
     case "cookies_import": {
       if (!Array.isArray(payload.cookies)) throw new Error("cookies array is required");
@@ -5571,10 +6056,11 @@ async function handleCommand(action, payload, tabId, ctx = {}) {
     // ----- sessions -----
     case "sessions_recently_closed": {
       const maxResults = payload.maxResults || 25;
-      const sessions = await chrome.sessions.getRecentlyClosed({ maxResults });
-      return { count: sessions.length, sessions };
+      const sessions = (await chrome.sessions.getRecentlyClosed({ maxResults })).map(closedSessionView).filter(Boolean);
+      return withSiteNote({ count: sessions.length, sessions });
     }
     case "sessions_restore": {
+      if (siteRulesActive()) await assertClosedSessionSite(payload.sessionId);
       const restored = await chrome.sessions.restore(payload.sessionId || undefined);
       return { ok: true, restored };
     }
@@ -5591,7 +6077,7 @@ async function handleCommand(action, payload, tabId, ctx = {}) {
       const seen = new Set();
       const cookies = [];
       const lists = await Promise.all([chrome.cookies.getAll({ url: tabUrl }), chrome.cookies.getAll({ domain })]);
-      for (const c of lists.flat()) {
+      for (const c of lists.flat().filter(cookieAllowed)) {
         const k = [c.storeId, c.domain, c.path, c.name, c.partitionKey ? JSON.stringify(c.partitionKey) : ""].join("\t");
         if (seen.has(k)) continue;
         seen.add(k);
@@ -5620,7 +6106,7 @@ async function handleCommand(action, payload, tabId, ctx = {}) {
         localStorage: (local && local.data) || {},
         sessionStorage: (session && session.data) || {},
       };
-      return { ok: true, state };
+      return withSiteNote({ ok: true, state });
     }
     case "session_state_load": {
       // (The gate also requires cookies_set + storage_set: REQUIRES.)
@@ -5682,13 +6168,19 @@ async function handleCommand(action, payload, tabId, ctx = {}) {
       const st = Number(payload.startTime);
       const query = { text: String(payload.query ?? ""), maxResults: max, startTime: Number.isFinite(st) && st >= 0 ? st : 0 };
       if (Number.isFinite(Number(payload.endTime)) && payload.endTime !== null && payload.endTime !== undefined) query.endTime = Number(payload.endTime);
-      const items = await chrome.history.search(query);
-      return { count: items.length, items: items.map((h) => ({ title: h.title, url: h.url, lastVisit: h.lastVisitTime, visits: h.visitCount })) };
+      // The filter runs after the search: ask for more, so a full page can remain.
+      if (siteRulesActive()) query.maxResults = Math.min(max * 5 + 100, 10000);
+      const items = (await chrome.history.search(query)).filter((h) => siteAllowed(h.url)).slice(0, max);
+      return withSiteNote({ count: items.length, items: items.map((h) => ({ title: h.title, url: h.url, lastVisit: h.lastVisitTime, visits: h.visitCount })) });
     }
     case "history_delete": {
       if (payload.url) {
+        assertUrlSite(payload.url);
         await chrome.history.deleteUrl({ url: payload.url });
         return { ok: true, deletedUrl: payload.url };
+      }
+      if (siteRulesActive() && (payload.all || payload.startTime !== undefined || payload.endTime !== undefined)) {
+        throw siteBlockedError("deleting history by range or all at once would include sites the agent may not use; delete single URLs instead");
       }
       if (payload.all) {
         await chrome.history.deleteAll();
@@ -5811,47 +6303,56 @@ async function handleCommand(action, payload, tabId, ctx = {}) {
 
     // ----- downloads -----
     case "downloads_list": {
-      const items = await chrome.downloads.search({ limit: payload.limit || 50, orderBy: ["-startTime"] });
-      return {
+      const items = (await chrome.downloads.search({ limit: payload.limit || 50, orderBy: ["-startTime"] })).filter(downloadAllowed);
+      return withSiteNote({
         count: items.length,
         items: items.map((d) => ({
           id: d.id, url: d.url, filename: d.filename, state: d.state,
           paused: d.paused, bytesReceived: d.bytesReceived, totalBytes: d.totalBytes,
           mime: d.mime, danger: d.danger, error: d.error,
         })),
-      };
+      });
     }
     case "downloads_pause": {
+      await assertDownloadSite(payload.id);
       await chrome.downloads.pause(payload.id);
       return { ok: true, id: payload.id };
     }
     case "downloads_resume": {
+      await assertDownloadSite(payload.id);
       await chrome.downloads.resume(payload.id);
       return { ok: true, id: payload.id };
     }
     case "downloads_cancel": {
+      await assertDownloadSite(payload.id);
       await chrome.downloads.cancel(payload.id);
       return { ok: true, id: payload.id };
     }
     case "downloads_erase": {
+      await assertDownloadSite(payload.id);
       await chrome.downloads.erase({ id: payload.id });
       return { ok: true, id: payload.id };
     }
 
     // ----- bookmarks -----
     case "bookmarks_search": {
-      const items = await chrome.bookmarks.search(payload.query || "");
-      return { count: items.length, items: items.map((b) => ({ id: b.id, title: b.title, url: b.url, parentId: b.parentId })) };
+      const items = (await chrome.bookmarks.search(payload.query || "")).filter((b) => siteAllowed(b.url));
+      return withSiteNote({ count: items.length, items: items.map((b) => ({ id: b.id, title: b.title, url: b.url, parentId: b.parentId })) });
     }
     case "bookmarks_list": {
-      const items = await chrome.bookmarks.getChildren(payload.parentId || "1");
-      return { count: items.length, items: items.map((b) => ({ id: b.id, title: b.title, url: b.url, parentId: b.parentId })) };
+      const items = (await chrome.bookmarks.getChildren(payload.parentId || "1")).filter((b) => siteAllowed(b.url));
+      return withSiteNote({ count: items.length, items: items.map((b) => ({ id: b.id, title: b.title, url: b.url, parentId: b.parentId })) });
     }
     case "bookmarks_add": {
+      assertUrlSite(payload.url);
       const b = await chrome.bookmarks.create({ parentId: payload.parentId, title: payload.title, url: payload.url });
       return { ok: true, id: b.id, title: b.title, url: b.url };
     }
     case "bookmarks_remove": {
+      if (siteRulesActive()) {
+        const [b] = await chrome.bookmarks.get(payload.id);
+        if (b && !siteAllowed(b.url)) throw siteBlockedError(`bookmark ${payload.id} belongs to a site the agent may not use`);
+      }
       await chrome.bookmarks.remove(payload.id);
       return { ok: true, id: payload.id };
     }
@@ -5926,7 +6427,10 @@ async function handleCommand(action, payload, tabId, ctx = {}) {
         tabId: id,
         sticky: !s ? null : typeof s === "string" ? { frameId: null, url: s } : { frameId: s.frameId ?? null, url: s.url },
         frames: frames
-          .map((f) => ({ frameId: f.frameId, parentFrameId: f.parentFrameId, url: f.url }))
+          .map((f) => {
+            const v = { frameId: f.frameId, parentFrameId: f.parentFrameId, url: f.url };
+            return frameAllowed(f, frames) ? v : Object.assign(v, { url: "", blocked: true });
+          })
           .sort((a, b) => a.frameId - b.frameId),
       };
     }
@@ -5934,13 +6438,15 @@ async function handleCommand(action, payload, tabId, ctx = {}) {
       // Resolves {frameId?, frameUrl?} to ONE frame; later content commands go
       // only to it (cleared by frame_clear or a main-frame navigation).
       const id = tabId ?? (await activeTabId(ctx));
-      const frames = (await chrome.webNavigation.getAllFrames({ tabId: id })) || [];
+      const allFrames = (await chrome.webNavigation.getAllFrames({ tabId: id })) || [];
+      const frames = allFrames.filter((f) => frameAllowed(f, allFrames));
       const sub = payload.frameUrl === undefined || payload.frameUrl === null ? "" : String(payload.frameUrl);
       let pick = null;
       if (payload.frameId !== undefined && payload.frameId !== null) {
         const fid = Number(payload.frameId);
         if (!Number.isInteger(fid) || fid < 0) throw new Error("frameId must be a non-negative integer (see frame_list)");
         pick = frames.find((f) => f.frameId === fid) || null;
+        if (!pick && allFrames.some((f) => f.frameId === fid)) throw siteBlockedError(`frame ${fid} of tab ${id} shows a site the agent may not use`);
         if (!pick) throw new Error(`No frame ${fid} in tab ${id} (see frame_list)`);
         if (sub && !(pick.url || "").includes(sub)) throw new Error(`Frame ${fid} does not match frameUrl "${sub}" (its URL is ${pick.url})`);
       } else {
@@ -5988,12 +6494,13 @@ async function handleCommand(action, payload, tabId, ctx = {}) {
         count: wins.length,
         windows: wins.map((w) => ({
           id: w.id, focused: w.focused, state: w.state,
-          tabs: (w.tabs || []).map((t) => ({ id: t.id, title: t.title, url: t.url, active: t.active })),
+          tabs: (w.tabs || []).map((t) => tabView(t)),
         })),
       };
     }
     case "window_create": {
       const url = payload.url ? bg2aNormalizeUrl(payload.url) : "";
+      assertUrlSite(url);
       const w = await chrome.windows.create(url ? { url } : {});
       // tabs[] lets the WS plumbing mark the new tab(s) as agent tabs at once.
       const tabs = (w.tabs || []).map((t) => ({ id: t.id, url: t.pendingUrl || t.url }));
@@ -6048,6 +6555,7 @@ async function handleCommand(action, payload, tabId, ctx = {}) {
             `Invalid origin: ${capStr(String(payload.origin), 200)} (give one exact http(s) origin such as https://example.com: no wildcards, paths or patterns)`
           );
         }
+        assertUrlSite(origin);
       } else {
         const id = tabId ?? (await activeTabId(ctx));
         const t = await chrome.tabs.get(id);
@@ -6177,6 +6685,7 @@ async function handleCommand(action, payload, tabId, ctx = {}) {
       // Without a tabId: the only running trace, else the active tab.
       let id = tabId;
       if (id === undefined) id = traceSessions.size === 1 ? traceSessions.keys().next().value : await activeTabId(ctx);
+      await assertTabSite(id, ctx);
       return await bg2cTraceStop(id, ctx);
     }
     case "perf_trace_chunk":
@@ -6334,6 +6843,7 @@ async function handleCommand(action, payload, tabId, ctx = {}) {
     // ----- raw CDP -----
     case "cdp_send": {
       const id = tabId ?? (await activeTabId(ctx));
+      assertCdpSite(payload.method, payload.params);
       const out = await withDebugger(id, async (dbg) => cdpSend(dbg, payload.method, payload.params || {}));
       return { tabId: id, result: out };
     }
@@ -6382,6 +6892,7 @@ async function handleCommand(action, payload, tabId, ctx = {}) {
         else ignored.push(capStr(t, 50));
       }
       if (!Object.keys(dataToRemove).length) throw new Error(`No valid data types to clear (valid: ${valid.join(", ")})`);
+      if (siteRulesActive()) throw siteBlockedError("clearing browsing data would include sites the agent may not use");
       await chrome.browsingData.remove(options, dataToRemove);
       const out = { ok: true, cleared: Object.keys(dataToRemove), since: options.since };
       if (ignored.length) out.ignored = ignored;

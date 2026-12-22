@@ -542,5 +542,69 @@
   "btnCopyId": {
     "message": "Kimliği kopyala",
     "description": "Notice button that copies this extension's ID to the clipboard"
+  },
+  "tabSites": {
+    "message": "Siteler",
+    "description": "Popup tab with the site rules (which sites the agent may use)"
+  },
+  "sitesModeBlock": {
+    "message": "Listedekiler hariç",
+    "description": "Site rules mode: every site is allowed except the listed ones. Short, half the popup width"
+  },
+  "sitesModeAllow": {
+    "message": "Yalnızca listedekiler",
+    "description": "Site rules mode: only the listed sites are allowed. Short, half the popup width"
+  },
+  "sitesDescBlock": {
+    "message": "Ajan bunlar dışındaki tüm siteleri kullanabilir.",
+    "description": "Explains the \"All except listed\" mode, shown under the mode switch"
+  },
+  "sitesDescAllow": {
+    "message": "Ajan yalnızca bu siteleri kullanabilir.",
+    "description": "Explains the \"Only listed\" mode, shown under the mode switch"
+  },
+  "sitesNote": {
+    "message": "Alt alan adları da dahildir. Bu listeyi yalnızca siz değiştirebilirsiniz.",
+    "description": "Note under the site rules explanation"
+  },
+  "sitesEmptyBlock": {
+    "message": "Listede site yok: ajan tüm siteleri kullanabilir.",
+    "description": "Empty list in the \"All except listed\" mode"
+  },
+  "sitesEmptyAllow": {
+    "message": "Listede site yok: ajan hiçbir siteyi kullanamaz.",
+    "description": "Empty list in the \"Only listed\" mode"
+  },
+  "sitesInputLabel": {
+    "message": "Eklenecek site",
+    "description": "Accessible name of the text field for a site to add"
+  },
+  "btnAdd": {
+    "message": "Ekle",
+    "description": "Button that adds the typed site to the list"
+  },
+  "sitesBlockCurrent": {
+    "message": "{host} sitesini engelle",
+    "description": "Button that adds the current tab's site to the blocked list; {host} is a host name"
+  },
+  "sitesAllowCurrent": {
+    "message": "{host} sitesine izin ver",
+    "description": "Button that adds the current tab's site to the allowed list; {host} is a host name"
+  },
+  "sitesRemove": {
+    "message": "{host} sitesini kaldır",
+    "description": "Tooltip and accessible name of the button that removes a site from the list; {host} is a host name"
+  },
+  "sitesErrInvalid": {
+    "message": "example.com gibi bir site adı girin.",
+    "description": "Error under the text field when the entry is not a site name"
+  },
+  "sitesErrFull": {
+    "message": "Liste dolu ({n} site). Önce birini kaldırın.",
+    "description": "Error when no more sites can be added; {n} is the maximum"
+  },
+  "sitesErrFailed": {
+    "message": "Değişiklik kaydedilemedi. Yeniden deneyin.",
+    "description": "Error when the change could not be made"
   }
 }

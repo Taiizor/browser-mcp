@@ -5,6 +5,7 @@ name: CI
 #   bun scripts/ci/check-manifest-locales.ts  manifest.json, referenced files and locales
 #   bun scripts/ci/check-versions.ts          version sync (manifest, package.json, server, docs, Bun)
 #   cd mcp-server && bun run typecheck && bun run test:unit && bun run test:integration
+#   cd mcp-server && bun run browser:install && bun run test:e2e   the extension in a real, headless Chrome
 #   cd mcp-server && bunx tsc -p ../scripts/ci/tsconfig.json
 #   cd mcp-server && bun run docs:tools:check  docs/tools.md matches the server's tools/list
 #   cd mcp-server && bun run build:binary && cd .. && bun scripts/ci/smoke-binary.ts
@@ -115,6 +116,31 @@ jobs:
       - name: Integration tests
         if: matrix.bun == 'pinned' && (success() || failure())
         run: bun run test:integration
+
+  # The real extension in a real browser (Chrome for Testing, current stable) against the real
+  # server: pairing on a fresh profile, trusted input, a service-worker restart, site rules.
+  e2e:
+    name: Extension in Chrome (e2e)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: mcp-server
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: mcp-server/.bun-version
+      - name: Check the Bun version
+        working-directory: .
+        run: bun scripts/ci/check-versions.ts --bun=pinned
+      - run: bun install --frozen-lockfile
+      - name: Install Chrome for Testing
+        run: bun run browser:install
+      - name: End-to-end tests
+        run: bun run test:e2e
 
   binary:
     name: Standalone binary (${{ matrix.os }})

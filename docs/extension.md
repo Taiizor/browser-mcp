@@ -3,10 +3,11 @@
 The extension (`extension/`, Chromium Manifest V3, Chrome/Edge/Brave/Opera 116+) executes every command. Its
 popup is where the user decides what the agent may do. Installation: [installation.md](installation.md#extension).
 
-- [Popup](#popup): [profiles](#access-profiles), [categories](#categories-and-switches), [history](#history),
-  [Stop agent](#stop-agent), [settings menu](#settings-menu)
+- [Popup](#popup): [profiles](#access-profiles), [categories](#categories-and-switches), [sites](#sites),
+  [history](#history), [Stop agent](#stop-agent), [settings menu](#settings-menu)
 - [Permission categories](#permission-categories)
 - [Permission rules](#permission-rules)
+- [Site rules](#site-rules)
 - [Agent tabs, dialogs and console capture](#agent-tabs-dialogs-and-console-capture)
 - [Debugger sessions](#debugger-sessions)
 
@@ -36,8 +37,8 @@ is open it refreshes the status every second and the history every 1.5 seconds. 
   matching section of [pairing.md](pairing.md#popup-states) with the full fix.
 - **Live activity strip**, only while commands run: a pulsing dot and `Now: <action> · <site> · <seconds>s` for
   the newest command, ticking every second, plus `+<n> more` when several run at once.
-- **Permissions** and **History** tabs (the History tab shows the number of entries), then the
-  [Stop agent](#stop-agent) button at the bottom.
+- **Permissions**, **Sites** and **History** tabs (Sites shows the number of listed sites while rules are on,
+  History the number of entries), then the [Stop agent](#stop-agent) button at the bottom.
 
 ### Access profiles
 
@@ -52,6 +53,9 @@ always shows what the agent can actually reach:
 | **Custom** | Any other selection. It only shows that the switches match no profile and cannot be clicked. |
 
 Clicking a profile changes only the switches that differ from it, in one write.
+
+Since 0.4.2 a new install starts with **Standard**. Installs from before that keep their switches, and no update
+changes them.
 
 **High risk:** Power (arbitrary code), Cookies, Storage, Sessions & State, Clipboard, Browsing Data and System
 carry a **High risk** badge. Any change that would switch on a disabled action of one of them (a profile, a
@@ -71,6 +75,20 @@ leaves the switches as they were. Switching off never asks.
 - Changes apply at once and are stored in `chrome.storage.local`. The background worker answers popup operations
   only for the extension's own pages (never for content scripts or web pages) and, while it runs, reverts a
   storage write that would turn a switch back on.
+
+### Sites
+
+Which sites the agent may use. What the rules cover: [site rules](#site-rules).
+
+- **All except listed** (the default): the agent can use every site except the ones in the list. An empty list
+  means no restriction.
+- **Only listed:** the agent can use nothing but the sites in the list. An empty list means no site at all.
+- Each mode has its own list; switching the mode keeps both.
+- Type or paste a site (`example.com`, or any URL of it) and click **Add** (or press Enter). The button under the
+  field adds the site of the current tab with one click. An entry covers the site and all its subdomains;
+  `localhost` also covers `*.localhost`, and other names without a dot and IP addresses cover only themselves.
+  Up to 500 entries per list.
+- **✕** removes an entry. Changes apply at once, also to pages that are already open.
 
 ### History
 
@@ -168,9 +186,46 @@ The **⋯** button in the header opens the menu; Escape or a click outside close
   returns an error that tells the agent only the user can switch it back on
   ([toolsets.md](toolsets.md#tools-hidden-by-the-popup-switches)).
 - **Power is unbounded.** `js_evaluate` and `cdp_send` run arbitrary code in the page and can reach anything the
-  other categories guard. Turn **Power** off when the switches must be a hard boundary.
+  other categories guard. Leave **Power** off (as a new install does) when the switches must be a hard boundary.
 - `permissions_grant` takes an exact `http(s)` origin (`https://example.com`, no wildcards, paths or trailing
   slash) and a setting of `allow`, `block` or `ask`.
+
+## Site rules
+
+The **Sites** tab decides where the agent may work, on top of the permission switches (what it may do there).
+Only you can change the rules; the agent cannot, and `permissions_list` tells it only that some sites are
+blocked, or, with **Only listed**, which sites it may use.
+
+On a site the agent may not use:
+
+- **Tabs:** every command on such a tab fails with `Site blocked in extension: ...`, whether the agent names the
+  tab or it is the active one. `tab_list`, `window_list` and `tab_group_list` still show the tab, with
+  `blocked: true` and without title and URL. If the agent's own tab ends up there (a link or a redirect), it can
+  only leave: `tab_close`, `tab_navigate` or `tab_back`.
+- **Opening it** (`tab_create`, `tab_navigate`, `window_create`) is refused.
+- **Frames** of such a site inside an allowed page are listed without URL and cannot be focused.
+- **Running work ends:** when a tab reaches such a site, its debugger sessions (mocking, emulation, traces ...)
+  are torn down, a tab audio recording is discarded, and the page gets no console or dialog hook. A result read
+  while the page moved there is withheld.
+- **Recorded data:** console messages, dialogs and network requests of such pages are not recorded; with **All
+  except listed**, neither are requests other pages send to a listed site. Making the rules stricter clears
+  what was recorded before.
+- **Browser data:** cookies, history, downloads, bookmarks and recently closed tabs of such sites are left out
+  of every result (a `note` says that rules are on) and cannot be changed. `history_delete` by range or for
+  everything, and `browsing_data_clear`, are refused while rules are on, because they cannot spare them.
+
+Limits:
+
+- **Power is not bounded by them.** `js_evaluate` and `cdp_send` cannot run in a blocked tab, and `cdp_send`
+  refuses the browser-wide methods (cookies, storage, targets), but code running in an allowed page can do
+  whatever that page can. Leave **Power** off when the rules must be a hard boundary.
+- The agent can still make a page open a blocked site (a click on a link). The site then sees a visit from your
+  browser; the agent cannot read the result.
+- A screenshot, PDF or coordinate-based input covers what an allowed page shows, embedded frames included.
+- A cookie belongs to its own domain: with only `mail.example.com` listed, a cookie of `.example.com` counts as
+  `example.com`.
+- Browser pages (`chrome://...`), `about:blank` and `data:` pages belong to no site and stay usable. `file://`
+  pages count as not listed: usable with **All except listed**, off limits with **Only listed**.
 
 ## Agent tabs, dialogs and console capture
 
@@ -198,6 +253,7 @@ browser" bar. Parallel CDP tools on one tab share one attach; cancelling the bar
 Every such session is torn down (CDP state cleared, debugger released):
 
 - when the action that controls it is switched off in the popup;
+- when the tab reaches a site the agent may not use ([site rules](#site-rules));
 - when the bridge has been disconnected for more than 30 s;
 - when the debugger is detached or the tab closes.
 

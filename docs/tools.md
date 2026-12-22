@@ -44,7 +44,7 @@ more with `browser_toolsets`, or you choose them at start-up with `--toolsets` (
 
 <!-- BEGIN GENERATED: tool reference (do not edit by hand) -->
 
-Generated from the server's own `tools/list` (browser-mcp 0.4.1, every toolset enabled): **122 tools** in 22 toolsets, 28 of them in the default `core` toolset (marked **core**). Meta tools are always listed.
+Generated from the server's own `tools/list` (browser-mcp 0.4.2, every toolset enabled): **122 tools** in 22 toolsets, 28 of them in the default `core` toolset (marked **core**). Meta tools are always listed.
 
 | Toolset | Tools | In core | Description |
 |---|---:|---:|---|
@@ -99,7 +99,7 @@ Start the browser if needed and wait for the extension to connect. Browser choic
 
 read-only
 
-Show permission categories with enabled/total counts and the disabled action list.
+Show permission categories with enabled/total counts, the disabled action list and the user's site rules (which sites you may use).
 
 No parameters.
 
@@ -145,7 +145,7 @@ Close the browser. Graceful mode (default) closes windows via the extension. for
 
 **core** · read-only
 
-List all open tabs with id, title, URL and active state. Call first to discover tab IDs for other tools.
+List all open tabs with id, title, URL and active state. Call first to discover tab IDs for other tools. blocked:true marks a tab on a site the user put off limits (no title or URL, and tools refuse it).
 
 No parameters.
 

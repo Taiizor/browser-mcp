@@ -1,8 +1,9 @@
 // Mocked chrome.* API for running the real extension/background.js in Bun.
 //
 // Only the APIs the integration tests exercise are modelled (storage with
-// onChanged, tabs with content-script messaging, debugger, scripting,
-// webNavigation, webRequest, contentSettings, history, runtime). Any other
+// onChanged, tabs with content-script messaging, windows, debugger, scripting,
+// webNavigation, webRequest, contentSettings, history, cookies, downloads,
+// bookmarks, sessions, runtime). Any other
 // chrome.* member resolves to an inert stub (calls resolve undefined, events
 // accept listeners), so loading background.js never fails on an API a test
 // does not care about.
@@ -39,6 +40,8 @@ export interface ChromeStore {
   idb: IdbData;
   /** While true, indexedDB.open() fails (a broken profile). */
   idbBroken?: boolean;
+  /** While true, reading the whole of chrome.storage.local fails (single keys, such as mcpPort, still read). */
+  localBroken?: boolean;
 }
 
 export function newStore(local: Record<string, unknown> = {}, session: Record<string, unknown> = {}): ChromeStore {
@@ -58,6 +61,7 @@ class StorageArea {
   }
 
   get = async (keys?: string | string[] | Record<string, unknown> | null): Promise<Record<string, unknown>> => {
+    if (keys == null && this.areaName === "local" && this.store.localBroken) throw new Error("IO error: storage.local is unreadable");
     const data = this.data;
     if (keys == null) return structuredClone(data);
     const out: Record<string, unknown> = {};
@@ -114,6 +118,22 @@ export interface MockTab {
   status: string;
   active: boolean;
   index?: number;
+}
+
+export interface MockFrame {
+  frameId: number;
+  parentFrameId: number;
+  url: string;
+}
+
+export interface MockCookie {
+  name: string;
+  value: string;
+  /** ".example.com" for a domain cookie, "example.com" for a host-only one. */
+  domain: string;
+  path: string;
+  secure: boolean;
+  [k: string]: unknown;
 }
 
 export interface ContentTarget {
@@ -207,9 +227,19 @@ export class ChromeMock {
   /** Answers chrome.runtime.sendMessage from background.js (the offscreen document); undefined = no answer. */
   runtimeHandler: ((msg: any) => unknown) | null = null;
   historyItems: Array<Record<string, unknown>> = [];
+  cookies: MockCookie[] = [];
+  downloads: Array<Record<string, unknown>> = [];
+  bookmarks: Array<Record<string, unknown>> = [];
+  /** chrome.sessions entries, most recently closed first. */
+  closedSessions: Array<Record<string, any>> = [];
+  /** Subframes by tab id (frame 0 is the tab itself). */
+  readonly subframes = new Map<number, MockFrame[]>();
+  /** "api.method" of every state-changing browser call that got through (history, downloads, bookmarks, ...). */
+  readonly effects: Array<{ call: string; arg: unknown }> = [];
 
   readonly events = {
     runtimeMessage: new ChromeEvent(),
+    installed: new ChromeEvent(),
     storageChanged: new ChromeEvent(),
     debuggerEvent: new ChromeEvent(),
     debuggerDetach: new ChromeEvent(),
@@ -218,6 +248,7 @@ export class ChromeMock {
     navError: new ChromeEvent(),
     tabRemoved: new ChromeEvent(),
     tabUpdated: new ChromeEvent(),
+    tabReplaced: new ChromeEvent(),
     beforeRequest: new ChromeEvent(),
     requestCompleted: new ChromeEvent(),
     requestError: new ChromeEvent(),
@@ -235,6 +266,13 @@ export class ChromeMock {
     }
     const ev = (e?: ChromeEvent) => e ?? new ChromeEvent();
     const live = () => this.alive;
+    const effect = (call: string) => async (arg?: unknown) => {
+      this.effects.push({ call, arg: structuredClone(arg) });
+    };
+    const framesOf = (tabId: number): MockFrame[] => [
+      { frameId: 0, parentFrameId: -1, url: this.tabs.get(tabId)?.url ?? "" },
+      ...(this.subframes.get(tabId) ?? []),
+    ];
     const ext = `chrome-extension://${opts.extensionId}/`;
 
     const api: Record<string, unknown> = {
@@ -244,7 +282,7 @@ export class ChromeMock {
         getManifest: () => ({ manifest_version: 3, version: opts.version }),
         getURL: (p: string) => ext + String(p ?? "").replace(/^\//, ""),
         onMessage: this.events.runtimeMessage,
-        onInstalled: ev(),
+        onInstalled: this.events.installed,
         onStartup: ev(),
         sendMessage: async (msg: unknown) => {
           this.runtimeMessages.push(msg);
@@ -273,6 +311,28 @@ export class ChromeMock {
           this.tabs.set(id, t);
           return { ...t };
         },
+        // {url} commits at once.
+        update: async (id: number, props: { url?: string; active?: boolean } = {}) => {
+          const t = this.tabs.get(id);
+          if (!t) throw new Error(`No tab with id: ${id}.`);
+          if (props.active) for (const o of this.tabs.values()) if (o.windowId === t.windowId) o.active = o === t;
+          if (props.url) this.navigate(id, props.url);
+          return { ...t };
+        },
+        remove: async (id: number) => {
+          if (!this.tabs.delete(id)) throw new Error(`No tab with id: ${id}.`);
+          this.events.tabRemoved.emit(id, {});
+        },
+        goBack: effect("tabs.goBack"),
+        group: async (d: { tabIds: number[] }) => {
+          await effect("tabs.group")(d);
+          return 1;
+        },
+        ungroup: effect("tabs.ungroup"),
+        captureVisibleTab: async (windowId: number) => {
+          const shown = [...this.tabs.values()].find((t) => t.windowId === windowId && t.active);
+          return `data:image/png;base64,${btoa(shown?.url ?? "")}`;
+        },
         reload: async (tabId: number) => {
           // A reload "finishes" shortly after: perf_web_vitals {reload} waits for it.
           setTimeout(() => {
@@ -283,7 +343,17 @@ export class ChromeMock {
         onUpdated: this.events.tabUpdated,
         onCreated: ev(),
         onActivated: ev(),
-        onReplaced: ev(),
+        onReplaced: this.events.tabReplaced,
+      },
+      windows: {
+        getAll: async (q: { populate?: boolean } = {}) =>
+          [...new Set([...this.tabs.values()].map((t) => t.windowId))].map((id) => ({
+            id,
+            focused: id === 1,
+            state: "normal",
+            ...(q.populate ? { tabs: [...this.tabs.values()].filter((t) => t.windowId === id).map((t) => ({ ...t })) } : {}),
+          })),
+        update: async (id: number) => ({ id }),
       },
       alarms: { create: () => {}, clear: async () => true, onAlarm: ev() },
       debugger: {
@@ -338,9 +408,8 @@ export class ChromeMock {
         },
       },
       webNavigation: {
-        getAllFrames: async ({ tabId }: { tabId: number }) => [{ frameId: 0, parentFrameId: -1, url: this.tabs.get(tabId)?.url ?? "" }],
-        getFrame: async ({ tabId, frameId }: { tabId: number; frameId: number }) =>
-          frameId === 0 ? { frameId: 0, parentFrameId: -1, url: this.tabs.get(tabId)?.url ?? "" } : null,
+        getAllFrames: async ({ tabId }: { tabId: number }) => framesOf(tabId),
+        getFrame: async ({ tabId, frameId }: { tabId: number; frameId: number }) => framesOf(tabId).find((f) => f.frameId === frameId) ?? null,
         onCommitted: this.events.navCommitted,
         onCompleted: this.events.navCompleted,
         onErrorOccurred: this.events.navError,
@@ -371,10 +440,65 @@ export class ChromeMock {
       ),
       history: {
         search: async (q: { maxResults?: number }) => this.historyItems.slice(0, q?.maxResults ?? 100),
-        deleteUrl: async () => {},
-        deleteAll: async () => {},
-        deleteRange: async () => {},
+        deleteUrl: effect("history.deleteUrl"),
+        deleteAll: effect("history.deleteAll"),
+        deleteRange: effect("history.deleteRange"),
       },
+      cookies: {
+        getAll: async (q: { domain?: string; url?: string; name?: string } = {}) =>
+          this.cookies
+            .filter((c) => {
+              const host = c.domain.replace(/^\./, "");
+              if (q.name !== undefined && c.name !== q.name) return false;
+              if (q.domain !== undefined) {
+                const want = q.domain.replace(/^\./, "");
+                if (host !== want && !host.endsWith("." + want)) return false;
+              }
+              return q.url === undefined || cookieMatchesUrl(c, q.url);
+            })
+            .map((c) => structuredClone(c)),
+        get: async ({ url, name }: { url: string; name: string }) => structuredClone(this.cookies.find((c) => c.name === name && cookieMatchesUrl(c, url)) ?? null),
+        set: async (d: { url: string; name: string; value?: string; domain?: string; path?: string; secure?: boolean }) => {
+          const domain = d.domain ? "." + d.domain.replace(/^\./, "") : new URL(d.url).hostname;
+          const c: MockCookie = { name: d.name, value: d.value ?? "", domain, path: d.path ?? "/", secure: !!d.secure };
+          this.cookies = this.cookies.filter((o) => !(o.name === c.name && o.domain === c.domain && o.path === c.path));
+          this.cookies.push(c);
+          return structuredClone(c);
+        },
+        remove: async ({ url, name }: { url: string; name: string }) => {
+          const i = this.cookies.findIndex((c) => c.name === name && cookieMatchesUrl(c, url));
+          if (i < 0) return null;
+          this.cookies.splice(i, 1);
+          return { url, name };
+        },
+      },
+      downloads: {
+        search: async (q: { id?: number; limit?: number } = {}) =>
+          this.downloads.filter((d) => q.id === undefined || d.id === q.id).slice(0, q.limit ?? 1000).map((d) => structuredClone(d)),
+        pause: effect("downloads.pause"),
+        resume: effect("downloads.resume"),
+        cancel: effect("downloads.cancel"),
+        erase: effect("downloads.erase"),
+      },
+      bookmarks: {
+        search: async (q: string) => this.bookmarks.filter((b) => `${b.title} ${b.url}`.includes(q)).map((b) => structuredClone(b)),
+        getChildren: async (parentId: string) => this.bookmarks.filter((b) => b.parentId === parentId).map((b) => structuredClone(b)),
+        get: async (id: string) => this.bookmarks.filter((b) => b.id === id).map((b) => structuredClone(b)),
+        create: async (b: Record<string, unknown>) => {
+          const node = { id: `b${this.bookmarks.length + 1}`, parentId: "1", ...b };
+          this.bookmarks.push(node);
+          return structuredClone(node);
+        },
+        remove: effect("bookmarks.remove"),
+      },
+      sessions: {
+        getRecentlyClosed: async (q: { maxResults?: number } = {}) => this.closedSessions.slice(0, q.maxResults ?? 25).map((s) => structuredClone(s)),
+        restore: async (id?: string) => {
+          await effect("sessions.restore")(id);
+          return structuredClone(this.closedSessions[0]);
+        },
+      },
+      browsingData: { remove: effect("browsingData.remove") },
     };
     this.api = deepStub(api);
   }
@@ -422,6 +546,14 @@ export class ChromeMock {
       return r;
     });
   }
+}
+
+/** Would the browser send this cookie to url? (domain and Secure only) */
+function cookieMatchesUrl(c: MockCookie, url: string): boolean {
+  const u = new URL(url);
+  const host = c.domain.replace(/^\./, "");
+  if (c.secure && u.protocol !== "https:") return false;
+  return u.hostname === host || (c.domain.startsWith(".") && u.hostname.endsWith("." + host));
 }
 
 // Unknown members resolve to an inert stub: callable (resolves undefined),

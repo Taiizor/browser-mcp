@@ -45,6 +45,7 @@ export const SERVER_INSTRUCTIONS = [
   "page_snapshot, page_text and page_html return a window: page with offset/maxChars, continuing from the returned nextOffset, instead of re-reading everything.",
   "Text results above the output cap are cut; the trailing note says where the full output is or how to get the rest.",
   'A "Permission disabled" error means the user switched that action off in the extension popup; only the user can re-enable it. Tools switched off there are hidden from the tool list.',
+  'A "Site blocked" error means the user put that site off limits for you in the extension popup; do not look for a way around it.',
   "Calling a tool that is not listed returns an error naming the fix (the browser_toolsets call, or the popup switch).",
 ].join("\n");
 

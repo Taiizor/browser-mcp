@@ -18,7 +18,7 @@ export function registerTabTools(kit: ToolKit): void {
   kit.define({
     name: "tab_list",
     title: "List tabs",
-    description: "List all open tabs with id, title, URL and active state. Call first to discover tab IDs for other tools.",
+    description: "List all open tabs with id, title, URL and active state. Call first to discover tab IDs for other tools. blocked:true marks a tab on a site the user put off limits (no title or URL, and tools refuse it).",
     category: "tabs",
     inputSchema: {},
     annotations: READ_ONLY,

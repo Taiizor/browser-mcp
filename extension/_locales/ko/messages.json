@@ -542,5 +542,69 @@
   "btnCopyId": {
     "message": "ID 복사",
     "description": "Notice button that copies this extension's ID to the clipboard"
+  },
+  "tabSites": {
+    "message": "사이트",
+    "description": "Popup tab with the site rules (which sites the agent may use)"
+  },
+  "sitesModeBlock": {
+    "message": "목록 제외 전체",
+    "description": "Site rules mode: every site is allowed except the listed ones. Short, half the popup width"
+  },
+  "sitesModeAllow": {
+    "message": "목록만",
+    "description": "Site rules mode: only the listed sites are allowed. Short, half the popup width"
+  },
+  "sitesDescBlock": {
+    "message": "에이전트는 이 사이트를 제외한 모든 사이트를 사용할 수 있습니다.",
+    "description": "Explains the \"All except listed\" mode, shown under the mode switch"
+  },
+  "sitesDescAllow": {
+    "message": "에이전트는 이 사이트만 사용할 수 있습니다.",
+    "description": "Explains the \"Only listed\" mode, shown under the mode switch"
+  },
+  "sitesNote": {
+    "message": "하위 도메인도 포함됩니다. 이 목록은 사용자만 변경할 수 있습니다.",
+    "description": "Note under the site rules explanation"
+  },
+  "sitesEmptyBlock": {
+    "message": "목록이 비어 있음: 에이전트가 모든 사이트를 사용할 수 있습니다.",
+    "description": "Empty list in the \"All except listed\" mode"
+  },
+  "sitesEmptyAllow": {
+    "message": "목록이 비어 있음: 에이전트가 어떤 사이트도 사용할 수 없습니다.",
+    "description": "Empty list in the \"Only listed\" mode"
+  },
+  "sitesInputLabel": {
+    "message": "추가할 사이트",
+    "description": "Accessible name of the text field for a site to add"
+  },
+  "btnAdd": {
+    "message": "추가",
+    "description": "Button that adds the typed site to the list"
+  },
+  "sitesBlockCurrent": {
+    "message": "{host} 차단",
+    "description": "Button that adds the current tab's site to the blocked list; {host} is a host name"
+  },
+  "sitesAllowCurrent": {
+    "message": "{host} 허용",
+    "description": "Button that adds the current tab's site to the allowed list; {host} is a host name"
+  },
+  "sitesRemove": {
+    "message": "{host} 제거",
+    "description": "Tooltip and accessible name of the button that removes a site from the list; {host} is a host name"
+  },
+  "sitesErrInvalid": {
+    "message": "example.com과 같은 사이트 이름을 입력하세요.",
+    "description": "Error under the text field when the entry is not a site name"
+  },
+  "sitesErrFull": {
+    "message": "목록이 가득 찼습니다({n}개). 먼저 하나를 제거하세요.",
+    "description": "Error when no more sites can be added; {n} is the maximum"
+  },
+  "sitesErrFailed": {
+    "message": "변경 사항을 저장하지 못했습니다. 다시 시도하세요.",
+    "description": "Error when the change could not be made"
   }
 }

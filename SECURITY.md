@@ -39,7 +39,8 @@ the bridge can act as you in your browser, so the design limits who may talk to 
    extension only obeys a server that proves it holds the same pairing key.
 2. Only local programs that hold the per-run bridge token may send commands
    through the bridge.
-3. The popup switches bound what the agent can do, and the agent can only narrow them.
+3. The popup switches bound what the agent can do and the site rules where it can do it;
+   the agent can narrow the switches, never widen them, and cannot touch the site rules.
 
 It does not defend against software that already runs as your OS user (see
 [Known limits](#known-limits)). For the user-facing pairing steps and every popup
@@ -310,6 +311,13 @@ remedy of each state, see [docs/pairing.md](docs/pairing.md).
   naming screenshots, pictures, display items, layers or skia. This condition depends
   on the arguments, so it is checked when the call runs and is not part of
   `REQUIRES`.
+- **Restricted by default.** A new install starts with every action of the
+  high-risk categories (Power, Cookies, Storage, Sessions & State, Clipboard,
+  Browsing Data, System) disabled. The extension takes it for a new one when
+  Chrome reports `runtime.onInstalled` with reason `install`, or, without any
+  reason, when `chrome.storage.local` is empty; until that is decided it neither
+  connects nor runs anything. An existing install keeps its switches. If the
+  stored switches cannot be read, every action and every site is off for that run.
 - **New actions after an update.** The catalog the popup last saw is stored as
   `mcpKnownActions`. An action added by an update starts disabled when every
   previously known action of its category is disabled, so a category you turned
@@ -351,6 +359,33 @@ remedy of each state, see [docs/pairing.md](docs/pairing.md).
   in the background worker remain the enforcement point.
 - The MCP server hides tools whose actions are switched off, but the extension
   is the enforcement point.
+
+### Site rules
+
+The popup's **Sites** tab stores `{ mode, block, allow }` in
+`chrome.storage.local` under `mcpSites` (host names only). Only extension pages can
+change it (`mcp-sites-set`); there is no bridge action for it, and while the
+background worker runs it overwrites writes to the key from elsewhere (before
+Chromium 140 the caveat above applies while it does not run). The rules are
+enforced in the extension, at the points every command passes:
+
+- the command gate and the active-tab fallback look the target tab up before the
+  tab is marked, hooked or touched; content-script messages, debugger attaches
+  and frame targets are checked again right before they go out;
+- commands that return page data check the tab once more afterwards, and withhold
+  the outcome (errors included) when it has moved to a blocked site or the user
+  blocked it meanwhile;
+- data that does not come from a tab (cookies, history, downloads, bookmarks,
+  closed tabs) is filtered by site, and operations that cannot be limited to a
+  site (`history_delete` by range, `browsing_data_clear`) are refused;
+- console, dialog and network capture drops blocked pages at the source, and
+  tightening the rules clears the buffers of the extension and the server.
+
+Errors and listings do not reveal which site a refused tab, frame or item belongs
+to, and filtered results always carry the same note while rules are on. What the
+rules do not cover is listed in
+[docs/extension.md](docs/extension.md#site-rules) and under
+[Known limits](#known-limits).
 
 ### Debugger session teardown
 
@@ -536,7 +571,7 @@ token and the pairing keys. Mitigations:
   reads neither `bunfig.toml` nor `.env` from the working directory and needs no
   Bun at run time. Building it needs Bun >= 1.3.7 (binaries from older Bun
   releases still run a project preload).
-- **bunx caveat:** always pin the version (`bunx @taiizor/browser-mcp@0.4.1`).
+- **bunx caveat:** always pin the version (`bunx @taiizor/browser-mcp@0.4.2`).
   An unversioned `bunx <name>` first runs `node_modules/.bin/<name>` from the
   working directory, which a project can plant. Never run `bunx
   browser-mcp-server`: that name belongs to an unrelated package. bunx accepts
@@ -546,7 +581,7 @@ token and the pairing keys. Mitigations:
   `bunfig.toml`, `--no-env-file` and a cleaned environment, so the server
   process is clean, but a project preload has already run once as you. For
   untrusted projects use the standalone binary or
-  `bunx --cwd=<absolute trusted folder> @taiizor/browser-mcp@0.4.1` (the server's
+  `bunx --cwd=<absolute trusted folder> @taiizor/browser-mcp@0.4.2` (the server's
   working directory, one of the default upload folders, then becomes that folder).
 - **Warning:** when Bun applied a project `bunfig.toml`, the server logs
   `[browser-mcp] warning: Bun applied <cwd>/bunfig.toml to this process ...`
@@ -570,8 +605,12 @@ These are not vulnerabilities:
   pages and arbitrary DevTools commands, and can reach anything the other
   categories guard. `cdp_send`'s file lists for `DOM.setFileInputFiles` and
   `Input.dispatchDragEvent` pass the `dom_upload` path rules, but that is a
-  guard against one obvious misuse, not a boundary. Disable **Power** when the
-  switches must be a hard boundary.
+  guard against one obvious misuse, not a boundary; the same goes for the
+  browser-wide CDP methods it refuses while site rules are on. Leave **Power** off
+  (the default of a new install) when the switches or site rules must be a hard boundary.
+- Site rules stop the agent from opening a blocked site by URL, reading it or acting
+  on it. They do not stop an allowed page from linking or redirecting there, and a
+  screenshot of an allowed page shows the frames embedded in it.
 - Page content returned to the model is untrusted input and may contain
   prompt-injection attempts. Only configure MCP clients and models you trust,
   and use the popup switches to limit what the agent can do.

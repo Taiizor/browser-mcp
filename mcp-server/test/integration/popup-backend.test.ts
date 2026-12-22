@@ -6,6 +6,7 @@
 
 import { afterEach, describe, expect, test } from "bun:test";
 import { EXT_ID, ExtHarness, rejectionOf, sleep, waitFor } from "../helpers/ext-harness.js";
+import { fakeOffscreen } from "../helpers/ext-offscreen.js";
 
 const T = 20_000;
 
@@ -125,7 +126,7 @@ describe("command history", () => {
     expect(byAction("keyboard_press").map((e) => e.detail)).toEqual(["1 key", "Enter"]);
     expect(byAction("cdp_send")[0].detail).toBe("Page.getLayoutMetrics");
     expect(byAction("cookies_get")[0]).toMatchObject({ host: "", detail: "shop.example.com" });
-    expect(byAction("dom_click")[0]).toMatchObject({ host: "example.com", detail: "#login-user", tabId: null });
+    expect(byAction("dom_click")[0]).toMatchObject({ host: "accounts.example.net", detail: "#login-user", tabId: null }); // tab_navigate moved the tab
     expect(byAction("tabs_list")[0]).toMatchObject({ host: "", detail: "" });
 
     const all = JSON.stringify(history);
@@ -213,47 +214,6 @@ describe("mcp-stop-all", () => {
     expect((await h.popup({ type: "mcp-stop-all" })).cancelled).toBe(0);
   }, T);
 
-  /** A fake offscreen document: tab audio recordings by tab id. */
-  function fakeOffscreen(x: ExtHarness) {
-    const recs = new Map<number, { state: string; retrieved: boolean }>();
-    const released: number[] = [];
-    let holdStart: Promise<void> | null = null;
-    x.chrome.api.offscreen = { hasDocument: async () => true, createDocument: async () => {} };
-    x.chrome.api.tabCapture = { getMediaStreamId: async () => "stream-1" };
-    x.chrome.runtimeHandler = async (msg) => {
-      switch (msg?.type) {
-        case "mcp-offscreen-audio-start":
-          if (holdStart) await holdStart;
-          recs.set(msg.tabId, { state: "recording", retrieved: false });
-          return { ok: true, startedAt: Date.now(), mimeType: "audio/webm" };
-        case "mcp-offscreen-audio-list":
-          return {
-            ok: true,
-            tabIds: [...recs].filter(([, r]) => r.state === "recording" || !r.retrieved).map(([id]) => id),
-            recordings: [...recs].map(([tabId, r]) => ({ tabId, ...r })),
-          };
-        case "mcp-offscreen-audio-stop": {
-          const r = recs.get(msg.tabId);
-          if (!r) return { ok: false, error: `No audio recording found for tab ${msg.tabId}.` };
-          r.state = "finished";
-          r.retrieved = true;
-          return { ok: true, base64: "AAAA", mimeType: "audio/webm", durationMs: 50, sizeBytes: 3 };
-        }
-        case "mcp-offscreen-audio-release":
-          released.push(msg.tabId);
-          return { ok: true, released: recs.delete(msg.tabId) };
-        default:
-          return undefined;
-      }
-    };
-    return {
-      recs,
-      released,
-      hold(p: Promise<void> | null) {
-        holdStart = p;
-      },
-    };
-  }
   const offscreenTypes = (x: ExtHarness) => x.chrome.runtimeMessages.map((m: any) => m?.type);
 
   test("releases every tab audio recording: re-enabling cannot hand the agent audio captured after the stop", async () => {

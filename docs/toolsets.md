@@ -86,7 +86,9 @@ those actions read through: `har_export`, `network_bodies` and `network_response
 arguments, so the tool stays listed and the call itself is refused.) When the user switches an
 action off, its tools disappear from the list (with a `list_changed` notification); switching it back on
 lists them again. Until the extension reports its switches, the last list this server saw (saved in `perms-<port>.json`)
-applies; without one, nothing is hidden. Hidden tools appear under
+applies; without one, nothing is hidden. A new extension install starts with the high-risk categories off
+([profiles](extension.md#access-profiles)), so their tools are hidden, also when their toolset is enabled, until
+the user switches them on. Hidden tools appear under
 `hiddenByPermissions` in the `browser_toolsets` listing. Calling one anyway returns an error result without
 reaching the extension:
 

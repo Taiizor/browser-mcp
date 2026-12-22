@@ -32,8 +32,10 @@ See [Extension and permissions](docs/extension.md#popup) for all popup views, se
 - **DevTools power.** Network requests, HAR export, mocking and throttling, console capture, viewport /
   media / CPU emulation, Web Vitals, performance traces and network-idle waits.
 - **Cancellation.** Cancelling an MCP call stops the command in the browser (`page_wait`, `dom_type`, traces ...).
-- **You stay in control.** Access profiles (Read / Standard / Full), 21 permission categories with per-action switches, a command history and a Stop agent button. The agent can
-  switch actions off, never on.
+- **You stay in control.** Access profiles (Read / Standard / Full), 21 permission categories with per-action
+  switches, [site rules](docs/extension.md#site-rules) (keep the agent off chosen sites, or only on them), a
+  command history and a Stop agent button. A new install starts with **Standard**: code execution, cookies,
+  storage, clipboard and history are off until you allow them. The agent can switch actions off, never on.
 - **Authenticated local bridge.** Loopback only, protocol v3: each extension install and the server prove a
   shared pairing key to each other on every connection; satellites and local scripts prove the per-run bridge
   token, and satellites check the primary's proof first.
@@ -60,7 +62,7 @@ extension/  (Chromium MV3, 116+)
   │                   throttling, emulation, tracing), cancellation, session teardown
   ├── content.js    → DOM snapshot & refs, selectors, click/type/fill, page_wait, storage & IndexedDB
   ├── offscreen.js  → clipboard, tab audio recording
-  └── popup.js      → profiles, permission switches, live activity, history, Stop agent, settings menu
+  └── popup.js      → profiles, permission switches, site rules, live activity, history, Stop agent, settings menu
 ```
 
 ## Quick Start
@@ -69,23 +71,23 @@ extension/  (Chromium MV3, 116+)
 
 Pick one. Details and update steps: [docs/installation.md](docs/installation.md).
 
-**A. Standalone binary** (no Bun needed to run it). Build it once with Bun >= 1.4.0, or take the file for your
-platform from a GitHub release when one provides binaries:
+**A. Standalone binary** (no Bun needed to run it). There are no prebuilt downloads: build it once with
+Bun >= 1.4.0:
 
 ```sh
 git clone https://github.com/Taiizor/browser-mcp.git
 cd browser-mcp/mcp-server && bun install && bun run build:binary   # -> dist/browser-mcp(.exe)
 ```
 
-**B. bunx** (after the first npm release of `@taiizor/browser-mcp`). Always pin the version:
+**B. bunx** (npm package [`@taiizor/browser-mcp`](https://www.npmjs.com/package/@taiizor/browser-mcp)). Always pin the version:
 
 ```sh
-bunx @taiizor/browser-mcp@0.4.1
+bunx @taiizor/browser-mcp@0.4.2
 ```
 
 bunx itself still applies the current project's `bunfig.toml` and `.env` to its short-lived launcher process
 (the server process is started clean). In untrusted projects use the binary, or
-`bunx --cwd=<trusted folder> @taiizor/browser-mcp@0.4.1`.
+`bunx --cwd=<trusted folder> @taiizor/browser-mcp@0.4.2`.
 
 **C. From source** (`bun install` needs Bun >= 1.4.0, which reads `bun.lock`; the server then runs on Bun >= 1.3.3):
 
@@ -108,6 +110,10 @@ Chrome, Edge, Brave or Opera 116 or newer. Install it from
 unpacked: `chrome://extensions` → **Developer mode** → **Load unpacked** → select the `extension/` folder.
 Use an extension from the same release as the server (both speak bridge protocol 3).
 
+A new install starts with the **Standard** profile: the agent can read and operate pages, but the high-risk
+categories (running code, cookies, storage, sessions, clipboard, browsing data, history) are off. Switch on what
+you need in the popup, and list sites the agent must stay away from under **Sites**.
+
 ### 3. Add it to your MCP client
 
 Most clients take an `mcpServers` entry (per-client files and formats: [docs/clients.md](docs/clients.md)):
@@ -129,7 +135,7 @@ Most clients take an `mcpServers` entry (per-client files and formats: [docs/cli
 ```
 
 With the binary use `"command": "<path>/browser-mcp(.exe)", "args": []`; with bunx use
-`"command": "bunx", "args": ["@taiizor/browser-mcp@0.4.1"]`. Claude Code in one line:
+`"command": "bunx", "args": ["@taiizor/browser-mcp@0.4.2"]`. Claude Code in one line:
 
 ```sh
 claude mcp add browser -- bun --config=<repo>/mcp-server/bunfig.toml --no-env-file run <repo>/mcp-server/src/index.ts
@@ -157,7 +163,7 @@ problem notice such as **Pairing needed** or **Unknown server**, its **Details**
 | [Configuration](docs/configuration.md) | CLI flags, environment variables, port, project `.env` rules, browser launch, config directory, upload folders |
 | [Toolsets and output budget](docs/toolsets.md) | `core` and other toolsets, `browser_toolsets`, hidden tools, the output cap and paging |
 | [Tool reference](docs/tools.md) | All 122 tools with parameters, plus resources and prompts (generated from the server) |
-| [Extension and permissions](docs/extension.md) | Popup, permission categories, agent tabs, debugger sessions |
+| [Extension and permissions](docs/extension.md) | Popup, permission categories, site rules, agent tabs, debugger sessions |
 | [Pairing and trust](docs/pairing.md) | Trust model, `--pair`, Re-pair / Forget pairing, popup states, every close code |
 | [Multiple agents and scripts](docs/bridge-protocol.md) | Primary / satellites, driving the bridge from your own scripts |
 | [Troubleshooting](docs/troubleshooting.md) | Symptoms and fixes |
@@ -166,9 +172,10 @@ problem notice such as **Pairing needed** or **Unknown server**, its **Details**
 
 The bridge listens on `127.0.0.1` only. Web pages are refused at the WebSocket upgrade, extensions must have a
 trusted id and complete the pairing-key handshake, and local scripts must prove the per-run bridge token. Every
-action can be switched off in the popup; the agent can disable actions but never re-enable them. `js_evaluate`
-and `cdp_send` (**Power**) can reach anything the other switches guard: turn **Power** off when the switches
-must be a hard boundary.
+action can be switched off in the popup; the agent can disable actions but never re-enable them. High-risk
+categories start switched off, and site rules keep the agent off the sites you choose. `js_evaluate` and
+`cdp_send` (**Power**) can reach anything the other switches guard: leave **Power** off when the switches and
+site rules must be a hard boundary.
 
 - Threat model and how to report a vulnerability privately: [SECURITY.md](SECURITY.md)
 - What is captured, when, and where it goes: [PRIVACY.md](PRIVACY.md)

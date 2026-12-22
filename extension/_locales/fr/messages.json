@@ -542,5 +542,69 @@
   "btnCopyId": {
     "message": "Copier l'ID",
     "description": "Notice button that copies this extension's ID to the clipboard"
+  },
+  "tabSites": {
+    "message": "Sites",
+    "description": "Popup tab with the site rules (which sites the agent may use)"
+  },
+  "sitesModeBlock": {
+    "message": "Tous sauf la liste",
+    "description": "Site rules mode: every site is allowed except the listed ones. Short, half the popup width"
+  },
+  "sitesModeAllow": {
+    "message": "Seulement la liste",
+    "description": "Site rules mode: only the listed sites are allowed. Short, half the popup width"
+  },
+  "sitesDescBlock": {
+    "message": "L'agent peut utiliser tous les sites sauf ceux-ci.",
+    "description": "Explains the \"All except listed\" mode, shown under the mode switch"
+  },
+  "sitesDescAllow": {
+    "message": "L'agent ne peut utiliser que ces sites.",
+    "description": "Explains the \"Only listed\" mode, shown under the mode switch"
+  },
+  "sitesNote": {
+    "message": "Les sous-domaines sont inclus. Vous seul pouvez modifier cette liste.",
+    "description": "Note under the site rules explanation"
+  },
+  "sitesEmptyBlock": {
+    "message": "Aucun site dans la liste : l'agent peut utiliser tous les sites.",
+    "description": "Empty list in the \"All except listed\" mode"
+  },
+  "sitesEmptyAllow": {
+    "message": "Aucun site dans la liste : l'agent ne peut utiliser aucun site.",
+    "description": "Empty list in the \"Only listed\" mode"
+  },
+  "sitesInputLabel": {
+    "message": "Site à ajouter",
+    "description": "Accessible name of the text field for a site to add"
+  },
+  "btnAdd": {
+    "message": "Ajouter",
+    "description": "Button that adds the typed site to the list"
+  },
+  "sitesBlockCurrent": {
+    "message": "Bloquer {host}",
+    "description": "Button that adds the current tab's site to the blocked list; {host} is a host name"
+  },
+  "sitesAllowCurrent": {
+    "message": "Autoriser {host}",
+    "description": "Button that adds the current tab's site to the allowed list; {host} is a host name"
+  },
+  "sitesRemove": {
+    "message": "Retirer {host}",
+    "description": "Tooltip and accessible name of the button that removes a site from the list; {host} is a host name"
+  },
+  "sitesErrInvalid": {
+    "message": "Saisissez un nom de site comme example.com.",
+    "description": "Error under the text field when the entry is not a site name"
+  },
+  "sitesErrFull": {
+    "message": "La liste est pleine ({n} sites). Retirez-en un d'abord.",
+    "description": "Error when no more sites can be added; {n} is the maximum"
+  },
+  "sitesErrFailed": {
+    "message": "La modification n'a pas pu être enregistrée. Réessayez.",
+    "description": "Error when the change could not be made"
   }
 }

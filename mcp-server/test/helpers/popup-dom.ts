@@ -130,6 +130,8 @@ export interface PopupOptions {
   /** Fields merged over the default mcp-status answer (a paired, current server). */
   status?: Record<string, unknown>;
   history?: HistoryEntry[];
+  /** Site rules (mcp-sites-get). */
+  sites?: { mode?: "block" | "allow"; block?: string[]; allow?: string[] };
   /** chrome.storage.local contents (mcpLang ...). */
   local?: Record<string, unknown>;
   /** chrome.i18n.getUILanguage() (default "en"). */
@@ -160,6 +162,7 @@ export class PopupPage {
   agentDisabled: Set<string>;
   status: Record<string, unknown>;
   history: HistoryEntry[];
+  sites: { mode: "block" | "allow"; block: string[]; allow: string[] };
   readonly local: Record<string, unknown>;
   /** Every chrome.runtime.sendMessage the popup made, in order. */
   readonly sent: any[] = [];
@@ -196,6 +199,7 @@ export class PopupPage {
     this.agentDisabled = new Set(opts.agentDisabled ?? []);
     this.status = { ...(opts.status ?? {}) };
     this.history = opts.history ?? [];
+    this.sites = { mode: "block", block: [], allow: [], ...(opts.sites ?? {}) };
     this.local = structuredClone(opts.local ?? {});
     this.window = new Window({
       url: `chrome-extension://${POPUP_EXT_ID}/popup.html`,
@@ -386,6 +390,20 @@ export class PopupPage {
           this.agentDisabled.delete(a);
         }
         return { ok: true, disabled: [...this.disabled] };
+      }
+      case "mcp-sites-get":
+        return this.sites;
+      case "mcp-sites-set": {
+        // (background.js normalises what was typed; plain host names are enough here)
+        if (msg.mode) this.sites.mode = msg.mode;
+        const list = this.sites[this.sites.mode];
+        if (msg.remove !== undefined) this.sites[this.sites.mode] = list.filter((h) => h !== msg.remove);
+        if (msg.add !== undefined) {
+          const host = String(msg.add).trim().toLowerCase();
+          if (!/^[a-z0-9.-]+$/.test(host)) return { ok: false, error: "invalid", sites: this.sites };
+          if (!list.includes(host)) list.push(host);
+        }
+        return { ok: true, sites: this.sites };
       }
       case "mcp-history-get":
         return { history: this.history };

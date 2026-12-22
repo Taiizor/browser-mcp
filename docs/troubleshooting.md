@@ -10,6 +10,7 @@ which most clients show as the MCP server log. The popup badge tells the extensi
 - [Port problems](#port-problems)
 - [A tool is missing or "Tool ... is not enabled"](#a-tool-is-missing-or-tool--is-not-enabled)
 - ["Permission disabled in extension"](#permission-disabled-in-extension)
+- ["Site blocked in extension"](#site-blocked-in-extension)
 - [Output ends with "[output truncated ...]"](#output-ends-with-output-truncated-)
 - [Long calls are cut off by the client](#long-calls-are-cut-off-by-the-client)
 - [dom_upload refuses a file](#dom_upload-refuses-a-file)
@@ -87,10 +88,19 @@ A client that ignores `notifications/tools/list_changed` shows runtime changes o
 
 ## "Permission disabled in extension"
 
-The user (or the agent through `permissions_set`) switched that action off in the popup. Only the user can
+A new install starts with the high-risk categories off (Power, Cookies, Storage, Sessions & State, Clipboard,
+Browsing Data, System). Otherwise the user (or the agent through `permissions_set`) switched that action off in the popup. Only the user can
 switch it back on, in the popup. Composite tools also need the switches they read through, e.g. `har_export`
 needs `network_requests`, and `perf_trace_start` with screenshots needs `page_screenshot`
 ([extension.md](extension.md#permission-rules)).
+
+## "Site blocked in extension"
+
+The popup's **Sites** tab does not let the agent use that site: it is listed under **All except listed**, or not
+listed under **Only listed**. Only the user can change that, in the popup. A tab with `blocked: true` in
+`tab_list` shows such a site, and a `note` about site rules in a result says that entries were left out.
+`history_delete` (range or all) and `browsing_data_clear` are refused while any rule is on
+([extension.md](extension.md#site-rules)).
 
 ## Output ends with "[output truncated ...]"
 

@@ -177,6 +177,7 @@
   .profiles { flex-shrink: 0; padding: 10px 16px 0; }
   /* Equal columns; a label longer than its share widens its own column instead of being cut. */
   .seg { display: grid; grid-template-columns: repeat(4, minmax(min-content,1fr)); gap: 2px; padding: 3px; background: var(--card); border: 1px solid var(--border); border-radius: 9px; }
+  .seg.two { grid-template-columns: repeat(2, minmax(min-content,1fr)); }
   .seg button { min-width: 0; padding: 5px 4px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-size: 12px; font-weight: 500; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: background .15s, color .15s, box-shadow .15s; }
   .seg button:hover:not([aria-disabled="true"]):not([aria-checked="true"]) { background: var(--card-hover); color: var(--foreground); }
   .seg button[aria-checked="true"] { background: var(--primary-soft); color: #bfdbfe; box-shadow: inset 0 0 0 1px rgba(59,130,246,.45); font-weight: 600; }
@@ -228,6 +229,26 @@
   .sw input:indeterminate + i::after { transform: translateX(8px); }
   .sw input:focus-visible + i { box-shadow: 0 0 0 3px rgba(59,130,246,.35); }
   .cat.high .sw input:checked + i { background: #dc2626; }
+
+  /* ---------- sites pane ---------- */
+  #paneSites { overflow-y: auto; }
+  .site-desc { padding: 6px 2px 0; font-size: 11.5px; line-height: 1.4; color: var(--muted); }
+  .site-note { padding: 1px 2px 0; font-size: 10.5px; line-height: 1.4; color: var(--muted-fg); }
+  .site-form { flex-shrink: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 10px 16px 8px; }
+  .site-form .m-row { width: 100%; }
+  .site-form .m-port { padding: 6px 9px; }
+  .site-form .m-port::placeholder { color: var(--muted-fg); }
+  .site-form .m-port[aria-invalid="true"] { border-color: var(--danger); box-shadow: 0 0 0 2px rgba(239,68,68,.25); }
+  .site-form .m-row .btn-xs { padding: 6px 12px; }
+  .site-err { font-size: 11px; line-height: 1.4; color: var(--danger-fg); }
+  .site-err:empty { margin-bottom: -6px; }
+  .site-cur { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  #siteList { flex: 1; min-height: 80px; padding: 0 16px 12px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; list-style: none; }
+  .site { flex-shrink: 0; display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 3px 4px 3px 12px; background: var(--card); border: 1px solid var(--border); border-radius: 8px; }
+  .site:hover { border-color: var(--border-strong); }
+  .site-host { flex: 1; min-width: 0; font-family: var(--mono); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .site-empty { padding: 22px 12px; text-align: center; color: var(--muted-fg); font-size: 12.5px; }
+  .site-empty.warn { color: var(--warning-fg); }
 
   /* ---------- history pane ---------- */
   #paneHistory { padding: 10px 16px 0; gap: 8px; }
@@ -409,6 +430,10 @@
   <button id="navPerms" type="button" class="tab-nav-btn" role="tab" aria-selected="true" aria-controls="panePerms">
     <span data-i18n="tabPermissions" data-tip-overflow>Permissions</span>
   </button>
+  <button id="navSites" type="button" class="tab-nav-btn" role="tab" aria-selected="false" aria-controls="paneSites" tabindex="-1">
+    <span data-i18n="tabSites" data-tip-overflow>Sites</span>
+    <span id="sitesBadge" class="nav-badge" hidden></span>
+  </button>
   <button id="navHistory" type="button" class="tab-nav-btn" role="tab" aria-selected="false" aria-controls="paneHistory" tabindex="-1">
     <span data-i18n="tabRecentCommands" data-tip-overflow>History</span>
     <span id="histBadge" class="nav-badge">0</span>
@@ -432,6 +457,25 @@
   </div>
   <div class="perm-note" data-i18n="permsAgentNote">The agent can only switch permissions off.</div>
   <div id="cats" class="scroll"></div>
+</div>
+<div id="paneSites" class="tab-pane scroll" role="tabpanel" aria-labelledby="navSites" hidden>
+  <div class="profiles">
+    <div id="siteModeSeg" class="seg two" role="radiogroup" data-i18n-aria="tabSites" aria-label="Sites" aria-describedby="siteDesc">
+      <button type="button" role="radio" aria-checked="true" data-site-mode="block" data-i18n="sitesModeBlock" data-tip-overflow>All except listed</button>
+      <button type="button" role="radio" aria-checked="false" data-site-mode="allow" data-i18n="sitesModeAllow" data-tip-overflow tabindex="-1">Only listed</button>
+    </div>
+    <div id="siteDesc" class="site-desc"></div>
+    <div class="site-note" data-i18n="sitesNote">Subdomains are included. Only you can change this list.</div>
+  </div>
+  <form id="siteForm" class="site-form" novalidate>
+    <div class="m-row">
+      <input id="siteInput" class="m-port" type="text" inputmode="url" maxlength="2048" placeholder="example.com" autocomplete="off" autocapitalize="off" spellcheck="false" data-i18n-aria="sitesInputLabel" aria-label="Site to add" aria-invalid="false" />
+      <button id="siteAdd" type="submit" class="btn-xs accent" data-i18n="btnAdd">Add</button>
+    </div>
+    <div id="siteErr" class="site-err" aria-live="polite"></div>
+    <button id="siteCurrent" type="button" class="btn-xs site-cur" data-tip-overflow hidden></button>
+  </form>
+  <ul id="siteList" class="scroll" aria-labelledby="navSites"></ul>
 </div>
 <div id="paneHistory" class="tab-pane" role="tabpanel" aria-labelledby="navHistory" hidden>
   <div class="hist-toolbar">

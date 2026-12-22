@@ -542,5 +542,69 @@
   "btnCopyId": {
     "message": "IDをコピー",
     "description": "Notice button that copies this extension's ID to the clipboard"
+  },
+  "tabSites": {
+    "message": "サイト",
+    "description": "Popup tab with the site rules (which sites the agent may use)"
+  },
+  "sitesModeBlock": {
+    "message": "リスト以外すべて",
+    "description": "Site rules mode: every site is allowed except the listed ones. Short, half the popup width"
+  },
+  "sitesModeAllow": {
+    "message": "リストのみ",
+    "description": "Site rules mode: only the listed sites are allowed. Short, half the popup width"
+  },
+  "sitesDescBlock": {
+    "message": "エージェントはこれら以外のすべてのサイトを使用できます。",
+    "description": "Explains the \"All except listed\" mode, shown under the mode switch"
+  },
+  "sitesDescAllow": {
+    "message": "エージェントはこれらのサイトのみ使用できます。",
+    "description": "Explains the \"Only listed\" mode, shown under the mode switch"
+  },
+  "sitesNote": {
+    "message": "サブドメインも含まれます。このリストを変更できるのはあなただけです。",
+    "description": "Note under the site rules explanation"
+  },
+  "sitesEmptyBlock": {
+    "message": "リストは空です。エージェントはすべてのサイトを使用できます。",
+    "description": "Empty list in the \"All except listed\" mode"
+  },
+  "sitesEmptyAllow": {
+    "message": "リストは空です。エージェントはどのサイトも使用できません。",
+    "description": "Empty list in the \"Only listed\" mode"
+  },
+  "sitesInputLabel": {
+    "message": "追加するサイト",
+    "description": "Accessible name of the text field for a site to add"
+  },
+  "btnAdd": {
+    "message": "追加",
+    "description": "Button that adds the typed site to the list"
+  },
+  "sitesBlockCurrent": {
+    "message": "{host} をブロック",
+    "description": "Button that adds the current tab's site to the blocked list; {host} is a host name"
+  },
+  "sitesAllowCurrent": {
+    "message": "{host} を許可",
+    "description": "Button that adds the current tab's site to the allowed list; {host} is a host name"
+  },
+  "sitesRemove": {
+    "message": "{host} を削除",
+    "description": "Tooltip and accessible name of the button that removes a site from the list; {host} is a host name"
+  },
+  "sitesErrInvalid": {
+    "message": "example.com のようなサイト名を入力してください。",
+    "description": "Error under the text field when the entry is not a site name"
+  },
+  "sitesErrFull": {
+    "message": "リストがいっぱいです（{n} 件）。先に 1 件削除してください。",
+    "description": "Error when no more sites can be added; {n} is the maximum"
+  },
+  "sitesErrFailed": {
+    "message": "変更を保存できませんでした。もう一度お試しください。",
+    "description": "Error when the change could not be made"
   }
 }

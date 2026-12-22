@@ -6,7 +6,7 @@ MCP client starts over stdio, and the browser extension (`extension/`), which co
 
 - [Requirements](#requirements)
 - [Server: standalone binary](#option-a-standalone-binary)
-- [Server: bunx](#option-b-bunx-after-the-first-npm-release)
+- [Server: bunx](#option-b-bunx)
 - [Server: from source](#option-c-from-source)
 - [Why the long bun command](#why-the-long-bun-command)
 - [Extension](#extension)
@@ -49,8 +49,8 @@ bun run build:binaries   # every release target, see below
 
 `build:binaries` writes `dist/browser-mcp-windows-x64.exe`, `dist/browser-mcp-linux-x64`,
 `dist/browser-mcp-linux-arm64`, `dist/browser-mcp-darwin-x64` and `dist/browser-mcp-darwin-arm64` (about
-90-116 MB each). When a GitHub release provides these files, you can download the one for your platform
-instead of building it. Move the file wherever you like and point the client at its absolute path:
+90-116 MB each). There are no prebuilt downloads. Move the file wherever you like and point the client at its
+absolute path:
 
 ```json
 { "command": "C:/Tools/browser-mcp-windows-x64.exe", "args": [] }
@@ -59,19 +59,19 @@ instead of building it. Move the file wherever you like and point the client at 
 The Windows x64 and Linux x64 binaries have been run; the macOS and Linux arm64 builds have only been
 built so far, and whether the macOS binaries need code signing has not been checked yet.
 
-### Option B: bunx (after the first npm release)
+### Option B: bunx
 
-The npm package is `@taiizor/browser-mcp` (command `browser-mcp`). These instructions apply once it has been
-published to npm.
+The npm package is [`@taiizor/browser-mcp`](https://www.npmjs.com/package/@taiizor/browser-mcp) (command
+`browser-mcp`).
 
 ```sh
-bunx @taiizor/browser-mcp@0.4.1
+bunx @taiizor/browser-mcp@0.4.2
 ```
 
-Client entry: `{"command": "bunx", "args": ["@taiizor/browser-mcp@0.4.1"]}`, or
-`claude mcp add browser -- bunx @taiizor/browser-mcp@0.4.1`.
+Client entry: `{"command": "bunx", "args": ["@taiizor/browser-mcp@0.4.2"]}`, or
+`claude mcp add browser -- bunx @taiizor/browser-mcp@0.4.2`.
 
-- **Always pin the version** (`@taiizor/browser-mcp@0.4.1`, not `@taiizor/browser-mcp`). An unversioned `bunx <name>` first runs
+- **Always pin the version** (`@taiizor/browser-mcp@0.4.2`, not `@taiizor/browser-mcp`). An unversioned `bunx <name>` first runs
   `node_modules/.bin/<name>` of the current folder, which a repository can plant; a versioned spec does not.
 - **Use the scoped name.** The unscoped `browser-mcp-server` and `browser-mcp` on npm are different packages,
   not this project.
@@ -80,9 +80,9 @@ Client entry: `{"command": "bunx", "args": ["@taiizor/browser-mcp@0.4.1"]}`, or
   The launcher then starts the server as a child with the package's own `bunfig.toml`, `--no-env-file` and a
   cleaned environment, so the server process itself is clean, and it warns on stderr when it saw a project
   `bunfig.toml`. For untrusted projects use the binary, or run bunx from a folder you trust:
-  `bunx --cwd=<absolute trusted folder> @taiizor/browser-mcp@0.4.1`. With `--cwd` the server's working
+  `bunx --cwd=<absolute trusted folder> @taiizor/browser-mcp@0.4.2`. With `--cwd` the server's working
   directory becomes that folder, which is also one of the default [upload folders](configuration.md#upload-folders-dom_upload).
-- Global install: `bun add -g @taiizor/browser-mcp@0.4.1` puts a `browser-mcp` command on `PATH` that
+- Global install: `bun add -g @taiizor/browser-mcp@0.4.2` puts a `browser-mcp` command on `PATH` that
   behaves like the bunx launcher.
 
 ### Option C: from source
@@ -147,6 +147,10 @@ Its id `hdhibkihdkndmfecegdnbpebolhokkbh` is trusted by the server out of the bo
 4. Click the **Browser MCP** toolbar icon. Once an MCP client has started the server, the badge shows
    **Connected**.
 
+A new install starts with the **Standard** profile: the high-risk categories (running code, cookies, storage,
+sessions, clipboard, browsing data, history) are off until you switch them on in the popup
+([profiles](extension.md#access-profiles)). An update never changes your switches.
+
 An unpacked extension gets an id derived from its folder path. Loading it from another folder, or on another
 machine, gives a new id that the server has to trust and pair again: see
 [pairing.md](pairing.md#adding-another-browser-or-install).
@@ -161,7 +165,7 @@ The extension connects to port 8765 by default. To use another port, set it in t
 <launch command> --help      # lists the command-line options
 ```
 
-where `<launch command>` is the binary, `bunx @taiizor/browser-mcp@0.4.1`, or the `bun --config=... run ...`
+where `<launch command>` is the binary, `bunx @taiizor/browser-mcp@0.4.2`, or the `bun --config=... run ...`
 command above. Both exit at once without touching the bridge port. Inside the agent, `browser_status` reports
 the connection, mode (primary or satellite), pairing state and both versions.
 
@@ -170,8 +174,7 @@ the connection, mode (primary or satellite), pairing state and both versions.
 Update the server and the extension together; a server and an extension that speak different bridge
 protocols refuse each other (popup: **Update needed**).
 
-- **Binary:** rebuild (`git pull && bun install && bun run build:binary`) or download the new file, then
-  restart the MCP clients.
+- **Binary:** rebuild (`git pull && bun install && bun run build:binary`), then restart the MCP clients.
 - **bunx:** change the pinned version in the client config, then restart the client.
 - **Source:** `git pull && bun install` in `mcp-server/`, then restart the MCP clients.
 - **Extension:** the store updates itself; for an unpacked build click the reload icon on the extensions page.

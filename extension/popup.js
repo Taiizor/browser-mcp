@@ -1,5 +1,5 @@
 // Popup: connection status, live agent activity, permission profiles and
-// switches, command history and settings. The permission catalog is PERM_CATS
+// switches, site rules, command history and settings. The permission catalog is PERM_CATS
 // in background.js (sent with mcp-perms-get); state syncs via chrome.storage
 // and the privileged mcp-* messages. Every dynamic value is rendered with
 // textContent / DOM APIs (history, hosts and titles come from bridge peers and
@@ -57,6 +57,10 @@ let agentTabsSig = "";
 let historyList = [];
 let historySig = "";
 let histFilter = "all";
+// Site rules (mcp-sites-get): one list per mode, only the current mode's applies.
+let sites = { mode: "block", block: [], allow: [] };
+// Site of the current tab, offered as an entry ("" when it has none).
+let activeSite = "";
 const openHistory = new Set();
 const timers = [];
 
@@ -603,6 +607,8 @@ function applyStatus(r) {
   renderActivity();
   agentTabs = agentTabsOf(r);
   renderAgentTabs();
+  activeSite = siteOfTab(r && r.activeTab);
+  renderSiteCurrent();
 }
 
 async function refreshStatus() {
@@ -1177,24 +1183,217 @@ function setHistFilter(f) {
   renderHistory(true);
 }
 
+// Tabs in their order on screen: name -> [tab button, pane].
+const PANES = { perms: ["#navPerms", "#panePerms"], sites: ["#navSites", "#paneSites"], history: ["#navHistory", "#paneHistory"] };
+
 function switchTab(name) {
-  activePane = name === "history" ? "history" : "perms";
-  const isPerms = activePane === "perms";
-  const btnPerms = $("#navPerms");
-  const btnHist = $("#navHistory");
-  if (btnPerms) {
-    btnPerms.setAttribute("aria-selected", String(isPerms));
-    btnPerms.tabIndex = isPerms ? 0 : -1;
+  activePane = name in PANES ? name : "perms";
+  for (const [id, [btn, pane]] of Object.entries(PANES)) {
+    const on = id === activePane;
+    const b = $(btn);
+    if (b) {
+      b.setAttribute("aria-selected", String(on));
+      b.tabIndex = on ? 0 : -1;
+    }
+    setHidden($(pane), !on);
   }
-  if (btnHist) {
-    btnHist.setAttribute("aria-selected", String(!isPerms));
-    btnHist.tabIndex = isPerms ? -1 : 0;
-  }
-  setHidden($("#panePerms"), !isPerms);
-  setHidden($("#paneHistory"), isPerms);
-  if (!isPerms) {
+  if (activePane === "history") {
     renderHistory(true);
     refreshHistory(true);
+  }
+}
+
+// ---------- site rules ----------
+
+const SITES_MAX = 500; // background.js SITES_MAX
+
+// Host of the current tab without "www." (an entry covers its subdomains).
+function siteOfTab(tab) {
+  try {
+    const u = new URL(String((tab && tab.url) || ""));
+    if (u.protocol !== "http:" && u.protocol !== "https:") return "";
+    const host = u.hostname.toLowerCase().replace(/\.+$/, "");
+    const bare = host.replace(/^www\./, "");
+    return bare.includes(".") ? bare : host;
+  } catch {
+    return "";
+  }
+}
+
+function siteListed(host) {
+  return sites[sites.mode].some((e) => e === host || ((e.includes(".") || e === "localhost") && host.endsWith("." + e)));
+}
+
+function sitesOf(r) {
+  const list = (v) => (Array.isArray(v) ? v.filter((h) => typeof h === "string") : []);
+  const o = r && typeof r === "object" ? r : {};
+  return { mode: o.mode === "allow" ? "allow" : "block", block: list(o.block), allow: list(o.allow) };
+}
+
+function siteModeButtons() {
+  return Array.from(document.querySelectorAll("#siteModeSeg [data-site-mode]"));
+}
+
+// The one-click entry for the current tab's site; hidden when it is covered already.
+function renderSiteCurrent() {
+  const b = $("#siteCurrent");
+  const offer = !!activeSite && !siteListed(activeSite);
+  if (offer) {
+    setText(b, fill(sites.mode === "allow" ? t("sitesAllowCurrent", "Allow {host}") : t("sitesBlockCurrent", "Block {host}"), { host: activeSite }));
+  }
+  setHidden(b, !offer);
+}
+
+function renderSites() {
+  const allow = sites.mode === "allow";
+  for (const b of siteModeButtons()) {
+    const sel = b.getAttribute("data-site-mode") === sites.mode;
+    b.setAttribute("aria-checked", String(sel));
+    b.tabIndex = sel ? 0 : -1;
+  }
+  setText($("#siteDesc"), allow ? t("sitesDescAllow", "The agent can use only these sites.") : t("sitesDescBlock", "The agent can use every site except these."));
+  const list = sites[sites.mode];
+  // The badge shows that rules are in force: an empty allow list blocks everything.
+  const badge = $("#sitesBadge");
+  setText(badge, String(list.length));
+  setHidden(badge, !allow && !list.length);
+  renderSiteCurrent();
+  const box = $("#siteList");
+  if (!box) return;
+  const active = document.activeElement;
+  const focusKey = active && box.contains(active) ? active.getAttribute("data-fkey") : null;
+  const prevScroll = box.scrollTop;
+  const frag = document.createDocumentFragment();
+  // Newest first.
+  for (const host of list.slice().reverse()) {
+    const row = el("li", "site");
+    const remove = el("button", "icon-btn");
+    const label = fill(t("sitesRemove", "Remove {host}"), { host });
+    remove.type = "button";
+    remove.setAttribute("aria-label", label);
+    remove.setAttribute("data-fkey", "site:" + host);
+    setTip(remove, label);
+    remove.appendChild(chevron("M18 6 6 18M6 6l12 12"));
+    remove.addEventListener("click", () => removeSite(host));
+    row.append(tipOverflow(el("span", "site-host", host)), remove);
+    frag.appendChild(row);
+  }
+  if (!list.length) {
+    frag.appendChild(
+      el(
+        "li",
+        "site-empty" + (allow ? " warn" : ""),
+        allow ? t("sitesEmptyAllow", "No sites listed: the agent cannot use any site.") : t("sitesEmptyBlock", "No sites listed: the agent can use every site.")
+      )
+    );
+  }
+  box.replaceChildren(frag);
+  box.scrollTop = prevScroll;
+  if (focusKey) {
+    const again = findByKey(box, focusKey);
+    if (again) again.focus();
+  }
+}
+
+// The message is a live region that is always in the page (a region that is only
+// shown is not announced reliably) and describes the field only while it is wrong.
+function setSiteError(text) {
+  const inp = $("#siteInput");
+  setText($("#siteErr"), text);
+  if (!inp) return;
+  inp.setAttribute("aria-invalid", String(!!text));
+  if (text) inp.setAttribute("aria-describedby", "siteErr");
+  else inp.removeAttribute("aria-describedby");
+}
+
+async function reloadSites() {
+  try {
+    sites = sitesOf(await bg({ type: "mcp-sites-get" }));
+  } catch {}
+  renderSites();
+}
+
+// Sends one change; the background validates it and answers with the resulting rules.
+async function changeSites(change) {
+  let r = null;
+  try {
+    r = await bg({ type: "mcp-sites-set", ...change });
+  } catch {}
+  if (r && r.sites) sites = sitesOf(r.sites);
+  renderSites();
+  if (r && r.ok) {
+    setSiteError("");
+    return true;
+  }
+  const code = r && r.error;
+  if (code === "invalid") setSiteError(t("sitesErrInvalid", "Enter a site name such as example.com."));
+  else if (code === "full") setSiteError(fill(t("sitesErrFull", "The list is full ({n} sites). Remove one first."), { n: SITES_MAX }));
+  else setSiteError(t("sitesErrFailed", "The change could not be saved. Try again."));
+  return false;
+}
+
+async function addTypedSite() {
+  const inp = $("#siteInput");
+  if (!inp) return;
+  if (await changeSites({ add: inp.value })) inp.value = "";
+  inp.focus();
+}
+
+async function removeSite(host) {
+  const list = sites[sites.mode].slice().reverse();
+  const next = list[list.indexOf(host) + 1] || list[list.indexOf(host) - 1];
+  await changeSites({ remove: host });
+  // The focused button is gone: go on with its neighbour, else the text field.
+  const box = $("#siteList");
+  const target = (box && next && findByKey(box, "site:" + next)) || $("#siteInput");
+  if (target) target.focus();
+}
+
+// Arrow keys move the focus only: choosing is an explicit Enter, Space or click.
+function wireSegKeys(seg, buttons) {
+  seg.addEventListener("keydown", (e) => {
+    const keys = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1, Home: "first", End: "last" };
+    if (!(e.key in keys)) return;
+    const btns = buttons().filter((b) => b.getAttribute("aria-disabled") !== "true" || b.getAttribute("aria-checked") === "true");
+    if (!btns.length) return;
+    e.preventDefault();
+    let i = btns.indexOf(document.activeElement);
+    const k = keys[e.key];
+    if (k === "first") i = 0;
+    else if (k === "last") i = btns.length - 1;
+    else i = (i + k + btns.length) % btns.length;
+    for (const b of buttons()) b.tabIndex = -1;
+    btns[i].tabIndex = 0;
+    btns[i].focus();
+  });
+}
+
+function wireSites() {
+  const seg = $("#siteModeSeg");
+  if (seg) {
+    for (const b of siteModeButtons()) {
+      b.addEventListener("click", () => {
+        const mode = b.getAttribute("data-site-mode");
+        if (mode !== sites.mode) changeSites({ mode });
+      });
+    }
+    wireSegKeys(seg, siteModeButtons);
+  }
+  const form = $("#siteForm");
+  if (form) {
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      addTypedSite();
+    });
+  }
+  const inp = $("#siteInput");
+  if (inp) inp.addEventListener("input", () => setSiteError(""));
+  const cur = $("#siteCurrent");
+  if (cur) {
+    cur.addEventListener("click", async () => {
+      if (activeSite) await changeSites({ add: activeSite });
+      if (cur.hidden && inp) inp.focus();
+    });
   }
 }
 
@@ -1286,6 +1485,8 @@ function onLocaleChanged() {
   renderActivity();
   agentTabsSig = "";
   renderAgentTabs();
+  setSiteError("");
+  renderSites();
   setStopLabel();
   setRepairLabel();
   updateMenuInfo();
@@ -1694,23 +1895,9 @@ function wire() {
         applyProfile(p);
       });
     }
-    // Arrow keys only move the focus (applying a profile is an explicit Enter/Space/click).
-    seg.addEventListener("keydown", (e) => {
-      const keys = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1, Home: "first", End: "last" };
-      if (!(e.key in keys)) return;
-      const btns = profileButtons().filter((b) => b.getAttribute("aria-disabled") !== "true" || b.getAttribute("aria-checked") === "true");
-      if (!btns.length) return;
-      e.preventDefault();
-      let i = btns.indexOf(document.activeElement);
-      const k = keys[e.key];
-      if (k === "first") i = 0;
-      else if (k === "last") i = btns.length - 1;
-      else i = (i + k + btns.length) % btns.length;
-      for (const b of profileButtons()) b.tabIndex = -1;
-      btns[i].tabIndex = 0;
-      btns[i].focus();
-    });
+    wireSegKeys(seg, profileButtons);
   }
+  wireSites();
 
   wireCopy($("#copyId"), "btnCopyId", "Copy ID");
   wireCopy($("#menuCopyId"), "btnCopy", "Copy");
@@ -1726,18 +1913,19 @@ function wire() {
   const noticeForget = $("#noticeForget");
   if (noticeForget) noticeForget.addEventListener("click", forgetPairing);
 
-  const navPerms = $("#navPerms");
-  const navHist = $("#navHistory");
-  if (navPerms) navPerms.addEventListener("click", () => switchTab("perms"));
-  if (navHist) navHist.addEventListener("click", () => switchTab("history"));
+  for (const [name, [btn]] of Object.entries(PANES)) {
+    const b = $(btn);
+    if (b) b.addEventListener("click", () => switchTab(name));
+  }
   const nav = document.querySelector(".tab-nav");
   if (nav) {
     nav.addEventListener("keydown", (e) => {
       if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
       e.preventDefault();
-      const next = activePane === "perms" ? "history" : "perms";
+      const names = Object.keys(PANES);
+      const next = names[(names.indexOf(activePane) + (e.key === "ArrowRight" ? 1 : -1) + names.length) % names.length];
       switchTab(next);
-      const b = next === "perms" ? navPerms : navHist;
+      const b = $(PANES[next][0]);
       if (b) b.focus();
     });
   }
@@ -1874,6 +2062,7 @@ function wire() {
           if (pendingPermWrites === 0) render();
         });
       }
+      if (changes.mcpSites) reloadSites();
       if (changes.mcpPort && changes.mcpPort.newValue) {
         const np = Number(changes.mcpPort.newValue);
         if (np > 0 && np < 65536) {
@@ -1909,7 +2098,7 @@ function stopPolling() {
   updateMenuInfo();
   updateLangUI();
   setStopLabel();
-  await Promise.all([refreshStatus(), reloadPerms()]);
+  await Promise.all([refreshStatus(), reloadPerms(), reloadSites()]);
   render();
   await refreshHistory(true);
   startPolling();

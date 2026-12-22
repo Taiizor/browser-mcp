@@ -61,7 +61,7 @@ export function registerBrowserTools(kit: ToolKit): void {
   kit.define({
     name: "permissions_list",
     title: "List bridge permissions",
-    description: "Show permission categories with enabled/total counts and the disabled action list.",
+    description: "Show permission categories with enabled/total counts, the disabled action list and the user's site rules (which sites you may use).",
     category: "meta",
     inputSchema: {},
     annotations: READ_ONLY,

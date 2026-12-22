@@ -1,6 +1,6 @@
 {
   "name": "@taiizor/browser-mcp",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Chromium extension bridge MCP server - full browser automation (tabs, DOM, network, console)",
   "keywords": [
     "mcp",
@@ -49,6 +49,8 @@
     "test": "bun test",
     "test:unit": "bun test ./test/unit ./src",
     "test:integration": "bun test ./test/integration",
+    "test:e2e": "BROWSER_MCP_E2E=1 bun test ./test/e2e",
+    "browser:install": "bunx @puppeteer/browsers@3.3.3 install chrome@stable --path .browsers",
     "build:binary": "bun scripts/build-binaries.ts",
     "build:binaries": "bun scripts/build-binaries.ts --all",
     "docs:tools": "bun scripts/gen-tools-doc.ts",

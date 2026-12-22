@@ -4,6 +4,7 @@
 
 import { afterEach, describe, expect, test } from "bun:test";
 import { ExtHarness, rejectionOf, sleep, waitFor } from "../helpers/ext-harness.js";
+import { parsePermCats } from "../helpers/unit-source-scan.js";
 
 const T = 20_000;
 
@@ -63,6 +64,82 @@ describe("permission gate", () => {
     // The current catalog already known: a switched-off category stays as the user left it.
     h = await ExtHarness.create({ local: { mcpKnownActions: known, mcpDisabled: ["emulation_geolocation", "emulation_geolocation_clear"] } });
     expect(h.server.knownDisabled()?.slice().sort()).toEqual(["emulation_geolocation", "emulation_geolocation_clear"]);
+  }, T);
+});
+
+describe("first start", () => {
+  // The Standard profile: every action of a high-risk category is off.
+  const HIGH_RISK = ["power", "cookies", "storage", "sessions", "clipboard", "browsing_data", "system"];
+  const standardOff = () =>
+    parsePermCats()
+      .filter((c) => HIGH_RISK.includes(c.id))
+      .flatMap((c) => c.actions)
+      .sort();
+
+  test("a fresh install starts with the Standard profile and remembers it", async () => {
+    h = await ExtHarness.create({ installReason: "install" });
+    expect([...disabledOf(h)].sort()).toEqual(standardOff());
+    // The server hears about it in the handshake, before any command.
+    expect(h.server.knownDisabled()?.slice().sort()).toEqual(standardOff());
+    expect((await rejectionOf(h.server.send("js_evaluate", { expression: "1" }, 1))).message).toContain("Permission disabled in extension: js_evaluate");
+    expect((await rejectionOf(h.server.send("cookies_list", {}))).message).toContain("Permission disabled in extension: cookies_list");
+    expect(Array.isArray(await h.server.send("tabs_list", {}))).toBe(true);
+    expect((h.store.local.mcpDisabled as string[]).slice().sort()).toEqual(standardOff());
+    // It is the user's default, not something the agent switched off.
+    expect((await h.popup({ type: "mcp-perms-get" })).agentDisabled).toEqual([]);
+
+    // The user's changes survive a worker restart (no install event then).
+    await h.popup({ type: "mcp-perms-set", action: "cookies_list", enabled: true });
+    await waitFor(() => !(h!.store.local.mcpDisabled as string[]).includes("cookies_list"), "the switch to be stored");
+    h.restartWorker();
+    await h.waitPaired();
+    expect([...disabledOf(h)].sort()).toEqual(standardOff().filter((a) => a !== "cookies_list"));
+  }, T);
+
+  test("an existing user keeps everything on, whatever version they come from", async () => {
+    // 0.3.5 or older, no switch ever touched: the store has no permission state.
+    h = await ExtHarness.create({ installReason: "update" });
+    expect(disabledOf(h).size).toBe(0);
+    expect(h.store.local.mcpDisabled).toBeUndefined();
+    expect(h.store.local.mcpKnownActions).toHaveLength(parsePermCats().flatMap((c) => c.actions).length);
+    await h.close();
+
+    // 0.4.x stored its catalog on the first start: no install reason is needed.
+    const known = parsePermCats().flatMap((c) => c.actions);
+    h = await ExtHarness.create({ installReason: null, local: { mcpKnownActions: known } });
+    expect(disabledOf(h).size).toBe(0);
+  }, T);
+
+  test("without an install reason only an empty store counts as fresh", async () => {
+    h = await ExtHarness.create({ installReason: null, paired: false });
+    // Nothing is decided (and nothing answered) while the reason may still come.
+    await sleep(50);
+    expect(h.bg.state.permsLoaded).toBe(false);
+    expect(h.bg.state.paired).toBe(false);
+    await h.bg.clock.advance(2_000);
+    await h.waitPaired();
+    expect(disabledOf(h).size).toBe(0); // the harness store holds mcpPort: evidence of an earlier run
+
+    const fresh = h.bg.state.isFreshInstall as (reason: string, keys: string[]) => boolean;
+    expect(fresh("", [])).toBe(true);
+    expect(fresh("", ["mcpLang"])).toBe(false);
+    expect(fresh("chrome_update", ["mcpPort"])).toBe(false);
+    expect(fresh("install", ["mcpPort"])).toBe(true);
+    expect(fresh("update", [])).toBe(false);
+  }, T);
+
+  test("unreadable switches fail closed for the run and are not overwritten", async () => {
+    const mine = { mcpKnownActions: parsePermCats().flatMap((c) => c.actions), mcpDisabled: ["cdp_send"] };
+    h = await ExtHarness.create({ local: mine, storageBroken: true, paired: false });
+    await waitFor(() => h!.bg.state.permsLoaded, "the permissions to load");
+    expect(disabledOf(h).size).toBe(mine.mcpKnownActions.length);
+    expect(h.bg.log.join("\n")).toContain("could not read the permission switches");
+    expect(h.store.local.mcpDisabled).toEqual(["cdp_send"]);
+
+    h.store.localBroken = false;
+    h.restartWorker();
+    await h.waitPaired();
+    expect([...disabledOf(h)]).toEqual(["cdp_send"]);
   }, T);
 });
 

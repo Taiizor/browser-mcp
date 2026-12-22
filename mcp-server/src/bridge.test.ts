@@ -965,6 +965,24 @@ describe("satellites", () => {
     expect(seen).toHaveLength(1);
   });
 
+  test("a sites event drops the console and network buffers of the primary and its satellites", async () => {
+    const { bridge, dir } = await startPrimary();
+    const ext = new FakeExtension(bridge.port, identity(EXT_A, "install-a-0001"));
+    await ext.handshake();
+    const sat = new BridgeClient(bridge.port, satelliteOptions(dir));
+    cleanups.push(() => sat.close());
+    await sat.ready();
+    const sizes = () => [bridge, sat].map((b) => [b.consoleEvents.length, b.networkEvents.length]);
+
+    ext.send({ type: "event", kind: "console", data: { text: "old" } });
+    ext.send({ type: "event", kind: "network", data: { url: "https://bank.test/" } });
+    await waitFor(() => JSON.stringify(sizes()) === "[[1,1],[1,1]]");
+    ext.send({ type: "event", kind: "sites", data: { reset: true } });
+    await waitFor(() => JSON.stringify(sizes()) === "[[0,0],[0,0]]");
+    ext.send({ type: "event", kind: "network", data: { url: "https://example.com/" } });
+    await waitFor(() => JSON.stringify(sizes()) === "[[0,1],[0,1]]");
+  });
+
   test("a satellite never sends the token or a command to a primary that cannot prove the token", async () => {
     const dir = tempDir();
     const token = randomHex();

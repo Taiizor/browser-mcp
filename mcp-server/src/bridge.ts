@@ -61,7 +61,8 @@ import pkg from "../package.json" with { type: "json" };
 //   MCP  -> EXT: { id, action, tabId?, payload?, timeoutMs }   (command)
 //   EXT  -> MCP: { id, ok, result?, error? }                    (response, only from the socket the command went to)
 //   MCP  -> EXT: { type: "cancel", id }                         (the caller gave up on command id; a late reply is ignored)
-//   EXT  -> MCP: { type: "event", kind: "console" | "network" | "perms", data }
+//   EXT  -> MCP: { type: "event", kind: "console" | "network" | "perms" | "sites", data }
+//                (sites: the user tightened the site rules, buffered console / network events are dropped)
 //   SAT  -> MCP: { id, action, payload?, tabId?, timeoutMs?, launch? }  (relay / control plane)
 //   SAT  -> MCP: { type: "cancel", id }   (id = the satellite's request id; forwarded as the extension's command id)
 //   MCP  -> SAT: every accepted extension event is broadcast unchanged.
@@ -1621,6 +1622,13 @@ export class ExtensionBridge implements IBridge {
       if (ws === this.active) this.applyActivePerms();
       return;
     }
+    if (kind === "sites") {
+      // The user tightened the site rules: what was captured under the old ones goes.
+      this.consoleEvents.length = 0;
+      this.networkEvents.length = 0;
+      this.broadcast(text);
+      return;
+    }
     if (kind !== "console" && kind !== "network") return;
     if (text.length > EVENT_MAX_CHARS) return;
     const disabled = peer.disabled ?? this.lastDisabled;
@@ -2743,6 +2751,11 @@ export class BridgeClient implements IBridge {
         this.enforceEventPerms();
         this.emitPerms();
       }
+      return;
+    }
+    if (kind === "sites") {
+      this.localConsole.length = 0;
+      this.localNetwork.length = 0;
       return;
     }
     if (kind === "console") {

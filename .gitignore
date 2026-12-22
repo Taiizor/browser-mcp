@@ -2,6 +2,8 @@
 dist/
 # Transient record written by mcp-server's prepack and removed by postpack
 mcp-server/.pack-assets.json
+# Chrome for Testing for the e2e tests (bun run browser:install)
+mcp-server/.browsers/
 
 # Node.js
 node_modules/

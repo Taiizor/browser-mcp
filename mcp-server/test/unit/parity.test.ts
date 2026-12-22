@@ -1,6 +1,7 @@
 // Static parity between the MCP tool layer (src/tools/*.ts, tool-kit.ts) and
 // the extension (background.js / content.js / _locales). Two hand-kept
 // copies of one catalog drift silently; these tests make the drift loud.
+import path from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Tool } from "@modelcontextprotocol/sdk/types.js";
 import { EXTENSION_ACTIONS, EXTENSION_REQUIRES, toolActions, toolRequires } from "../../src/tool-kit.js";
@@ -12,10 +13,12 @@ import {
   backgroundSource,
   constBlock,
   contentCases,
+  EXTENSION_DIR,
   localeMessages,
   parsePermAliases,
   parsePermCats,
   parseRequires,
+  readSource,
   stringsOfConst,
   toolSources,
 } from "../helpers/unit-source-scan.js";
@@ -79,6 +82,12 @@ describe("permission catalog (background.js PERM_CATS) vs tool-kit.ts", () => {
     const aliases = parsePermAliases(bg);
     expect(Object.keys(aliases).length).toBeGreaterThan(0);
     for (const [tool, actions] of Object.entries(aliases)) expect([...toolActions(tool)]).toEqual(actions);
+  });
+
+  test("the popup and the fresh-install default agree on the high-risk categories", () => {
+    const ids = stringsOfConst(bg, "HIGH_RISK_CATS");
+    expect(ids).toEqual(stringsOfConst(readSource(path.join(EXTENSION_DIR, "popup.js")), "HIGH_RISK_CATS"));
+    expect(ids.filter((id) => !PERM_CATS.some((c) => c.id === id))).toEqual([]);
   });
 
   test("KNOWN_ACTIONS_0_3_5 is a duplicate-free subset of PERM_ALL", () => {

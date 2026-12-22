@@ -73,9 +73,10 @@ receives the script's commands. Use the v2 flow above.
   command then fails with "not connected").
 - Results are raw extension results: no file saving, output cap, ffmpeg conversion, path checks (`dom_upload`'s
   rules apply only to the MCP tools) or MCP image/audio/PDF blocks.
-- The popup switches apply as usual.
-- Other frames you receive (`{ "type": "event", "kind": "console" | "network" | "perms", "data": ... }`) are
-  the extension's events, broadcast to every satellite.
+- The popup switches and site rules apply as usual.
+- Other frames you receive (`{ "type": "event", "kind": "console" | "network" | "perms" | "sites", "data": ... }`)
+  are the extension's events, broadcast to every satellite. `sites` means that the user made the site rules
+  stricter: drop the console and network events you kept.
 
 ```ts
 // list-tabs.ts: bun list-tabs.ts
@@ -113,7 +114,7 @@ ws.onmessage = (ev) => {
   } else if (msg.id === "1") {
     console.log(msg.ok ? msg.result : `error: ${msg.error}`);
     ws.close();
-  } // other frames ({ type: "event", ... }) are broadcast console/network/perms events
+  } // other frames ({ type: "event", ... }) are broadcast console/network/perms/sites events
 };
 ws.onclose = (ev) => {
   if (ev.code === 4001) console.error("refused: token missing or stale (server restarted?)");

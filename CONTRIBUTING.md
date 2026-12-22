@@ -107,11 +107,23 @@ extension.
 | -------- | -------------- | --- |
 | `mcp-server/src/*.test.ts` | the module next to it: `bridge.test.ts` (protocol v3 handshake, close codes, pairing window, satellites, cancellation), `env.test.ts` (`.env` scrub, `bunfig.toml` detection, compile flags) | real WebSockets on port 0, temporary config directories |
 | `mcp-server/test/unit/` | the server and tool layer: `createServer`, toolsets and hidden-tool errors, output cap and spill folders, `page_snapshot` paging, bundle files (`savePath` / `filePath`), cancellation, the `dom_upload` / `cdp_send` path guard, the CLI, and parity between the tool layer and the extension's catalog, `REQUIRES` and locales | a fake `IBridge` (`test/helpers/unit-fake-bridge.ts`) and an in-memory MCP client |
-| `mcp-server/test/integration/` | the real `extension/background.js` talking to the real `ExtensionBridge`: protocol v3 pairing and refusals in both directions, the IndexedDB pairing store and its migration (`protocol.test.ts`), the permission gate, session teardown, `permissions_grant` and the active-tab fallback (`permissions.test.ts`), optionally with `extension/content.js` in a page | mocked `chrome.*` and IndexedDB, a real WebSocket, [happy-dom](https://github.com/capricorn86/happy-dom) pages (`test/helpers/ext-*.ts`) |
+| `mcp-server/test/integration/` | the real `extension/background.js` talking to the real `ExtensionBridge`: protocol v3 pairing and refusals in both directions, the IndexedDB pairing store and its migration (`protocol.test.ts`), the permission gate, the first-start defaults, session teardown, `permissions_grant` and the active-tab fallback (`permissions.test.ts`), site rules (`site-rules.test.ts`), optionally with `extension/content.js` in a page | mocked `chrome.*` and IndexedDB, a real WebSocket, [happy-dom](https://github.com/capricorn86/happy-dom) pages (`test/helpers/ext-*.ts`) |
+| `mcp-server/test/e2e/` | the extension in a real browser: a fresh profile pairing on its own, page tools and trusted input, the offscreen document, a killed service worker, the popup, site rules | headless Chrome for Testing with a throwaway profile, driven over CDP (`test/helpers/e2e-browser.ts`) |
+
+The e2e tests need Chrome for Testing, because branded Chrome ignores `--load-extension`:
+
+```sh
+cd mcp-server
+bun run browser:install   # current stable into mcp-server/.browsers (git-ignored)
+bun run test:e2e          # fails when no browser is installed; a plain `bun run test` skips them then
+```
+
+`BROWSER_MCP_E2E_BROWSER` names another Chromium executable instead.
 
 Rules:
 
-- Tests must not use the real config directory, the default port or a real browser:
+- Tests must not use the real config directory, the default port or your own browser (the
+  e2e tests start a separate one with its own profile, and never use the clipboard):
   use port `0`, temporary directories (`configDir` / `BROWSER_MCP_HOME`), `env: {}` for
   `createServer`, and `autoLaunch: false` or a stub launcher for bridges. Tests that spawn
   the server process (`test/unit/cli.test.ts`) give it an isolated environment: an empty
@@ -119,7 +131,7 @@ Rules:
 - Shared helpers live in `mcp-server/test/helpers/`. A helper under `src/` must be named
   `*.test.ts`: the npm package publishes everything else in `src/`.
 - happy-dom has no layout (element boxes are 0×0) and no `execCommand`; code paths that
-  need a real browser are checked by hand in Chrome.
+  need a real browser belong in `test/e2e/`, or are checked by hand in Chrome.
 
 ## Checks
 
@@ -131,6 +143,8 @@ CI (`.github/workflows/ci.yml`) runs on every push and pull request:
 - **Test:** `bun run test:unit` and `bun run test:integration` on Ubuntu, Windows and macOS
   with the pinned Bun; `test:unit` only on Ubuntu with the `engines.bun` minimum (the
   happy-dom harness of the integration tests needs Bun >= 1.4).
+- **Extension in Chrome (e2e):** `bun run test:e2e` on Ubuntu with the current stable Chrome
+  for Testing.
 - **Standalone binary:** `bun run build:binary` and a smoke test on all three OSes.
 - **Validate extension:** syntax, manifest, locales and version sync.
 
@@ -147,6 +161,7 @@ bun scripts/ci/check-versions.ts          # version sync (manifest, package.json
 cd mcp-server && bun run typecheck && bunx tsc -p ../scripts/ci/tsconfig.json
 cd mcp-server && bun run docs:tools:check       # docs/tools.md is up to date
 cd mcp-server && bun run test:unit && bun run test:integration
+cd mcp-server && bun run browser:install && bun run test:e2e
 cd mcp-server && bun run build:binary && cd .. && bun scripts/ci/smoke-binary.ts
 ```
 
@@ -180,6 +195,11 @@ cd mcp-server && bun run build:binary && cd .. && bun scripts/ci/smoke-binary.ts
   `EXTENSION_ACTIONS` (and `REQUIRES` in `EXTENSION_REQUIRES`) in
   `mcp-server/src/tool-kit.ts`; the parity tests fail when the two drift. Never edit
   `KNOWN_ACTIONS_0_3_5`: it is the 0.3.5 catalog that upgrades compare against.
+- A handler that reaches a page must resolve its tab through the command's `tabId` or
+  `activeTabId(ctx)` and go through `toContent` / `contentRequest`, `withDebugger` or
+  `acquireDebugger`: the site rules are enforced there. A handler that returns or changes data
+  of sites without a tab (as the cookie and history actions do) has to filter it itself
+  (`siteAllowed`, `cookieAllowed`, `assertUrlSite`), with a case in `site-rules.test.ts`.
 - Debugger-backed state that outlives a command (overrides, throttles, traces) must be
   registered with `registerDebugSession`, so switching it off in the popup and losing the
   bridge tear it down.
@@ -243,7 +263,7 @@ settings there, never ones that decide trust, paths or secrets.
 mcp-server/       MCP server (Bun, stdio) + WebSocket bridge
   src/            index.ts (CLI), server.ts, tool-kit.ts, toolsets.ts, bridge.ts, env.ts,
                   upload-guard.ts, tools/ (one file per tool group)
-  test/           unit/, integration/, helpers/
+  test/           unit/, integration/, e2e/, helpers/
   bin/            browser-mcp.js (package launcher)
   scripts/        build-binaries.ts, pack-assets.ts, gen-tools-doc.ts (docs/tools.md)
 extension/        Chrome MV3 extension (background, content, offscreen, popup)

@@ -1,7 +1,7 @@
 # Privacy Policy — Browser MCP Bridge
 
 **Effective date:** October 12, 2026
-**Last updated:** November 24, 2026
+**Last updated:** December 22, 2026
 
 Browser MCP Bridge ("the extension") is a local automation bridge that lets your own
 AI assistant (any MCP-compatible client, such as OpenCode or Claude) read and control
@@ -37,7 +37,8 @@ the tool that was called needs:
 
 Some data is recorded in the background so that log tools can answer later. You can stop
 each kind of capture with its switch in the extension popup; your assistant can turn
-switches off but never back on. Nothing is recorded or streamed before the extension and
+switches off but never back on. Pages of sites you put off limits in the popup's **Sites**
+tab are not recorded at all. Nothing is recorded or streamed before the extension and
 the server have completed their pairing handshake.
 
 - **Network request metadata** (switch `network_requests`) — recorded for all tabs, but
@@ -62,6 +63,13 @@ the server have completed their pairing handshake.
 - **Requests in flight** — for `page_wait` with `networkIdle`, the extension counts each
   tab's running requests by request ID and start time only (no URLs). The counts stay in
   the extension's memory and are never sent anywhere.
+
+### What you allow
+
+A new installation starts without access to the most sensitive data: running code in pages,
+cookies, site storage, saved sessions, the clipboard, clearing browsing data and the browsing
+history are switched off until you switch them on in the popup. With the **Sites** tab you can
+keep your assistant away from chosen sites, or limit it to the sites you list.
 
 ## How your data is used
 
@@ -111,7 +119,8 @@ worker restarts):
 
 In the extension's browser storage (web pages cannot read either store):
 
-- `chrome.storage.local`: the port, the permission switches, the popup language, the list
+- `chrome.storage.local`: the port, the permission switches, the sites you listed in the
+  popup (`mcpSites`, host names only), the popup language, the list
   of permission names the popup last showed (`mcpKnownActions`, used to keep new
   permissions of a category you turned off switched off after an update), and the names of
   the permissions your assistant switched off itself (`mcpAgentDisabled`, action names

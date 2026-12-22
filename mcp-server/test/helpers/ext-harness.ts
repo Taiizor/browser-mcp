@@ -67,6 +67,14 @@ export interface HarnessOptions extends ServerOptions {
   paired?: boolean;
   /** Start without a server: background.js dials a closed port. */
   noServer?: boolean;
+  /**
+   * runtime.onInstalled reason the first worker gets (default "update": an
+   * existing user, so a store without permission state keeps everything on).
+   * null: no event, as on a plain browser start.
+   */
+  installReason?: "install" | "update" | null;
+  /** Start with store.localBroken set (background.js cannot read its settings). */
+  storageBroken?: boolean;
 }
 
 const DEFAULT_TABS: MockTab[] = [{ id: 1, windowId: 1, url: "https://example.com/", title: "Example", status: "complete", active: true }];
@@ -89,6 +97,7 @@ export class ExtHarness {
     this.configDir = path.join(this.root, "config");
     fs.mkdirSync(this.configDir);
     this.store = newStore(opts.local, opts.session);
+    if (opts.storageBroken) this.store.localBroken = true;
     this.html = opts.html;
   }
 
@@ -102,6 +111,8 @@ export class ExtHarness {
         h.store.local.mcpPort = b.port;
       }
       h.startWorker();
+      const reason = opts.installReason === undefined ? "update" : opts.installReason;
+      if (reason) h.chrome.events.installed.emit({ reason });
       if (!opts.noServer && opts.paired !== false) await h.waitPaired();
     } catch (e) {
       await h.close();

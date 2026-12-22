@@ -31,6 +31,8 @@ const EXPOSED = [
   "commandHistory",
   "runningCmds",
   "disabledActions",
+  "permsLoaded",
+  "isFreshInstall",
   "agentTabs",
   "fallbackTabs",
   "fetchSessions",
@@ -42,6 +44,13 @@ const EXPOSED = [
   "traceSessions",
   "traceStore",
   "consoleLogs",
+  "networkLogs",
+  "networkMap",
+  "dialogEvents",
+  "siteRules",
+  "blockedTabs",
+  "parseSiteEntry",
+  "siteAllowed",
 ] as const;
 
 export type BackgroundState = { readonly [K in (typeof EXPOSED)[number]]: any } & {
@@ -93,6 +102,8 @@ export function loadBackground(chrome: ChromeMock, opts: { clock?: WarpClock } =
 
   class ExtensionWebSocket extends BaseWebSocket {
     constructor(url: string | URL) {
+      // The developer's own server may be listening there, with their real browser behind it.
+      if (new URL(url).port === "8765") throw new Error("a test must not dial the default bridge port (seed mcpPort)");
       // Bun's WebSocket takes request headers; Chrome sends the extension Origin itself.
       super(url, { headers: { Origin: origin } } as unknown as string[]);
       sockets.add(this);

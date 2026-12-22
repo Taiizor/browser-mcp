@@ -542,5 +542,69 @@
   "btnCopyId": {
     "message": "ID kopieren",
     "description": "Notice button that copies this extension's ID to the clipboard"
+  },
+  "tabSites": {
+    "message": "Websites",
+    "description": "Popup tab with the site rules (which sites the agent may use)"
+  },
+  "sitesModeBlock": {
+    "message": "Alle außer Liste",
+    "description": "Site rules mode: every site is allowed except the listed ones. Short, half the popup width"
+  },
+  "sitesModeAllow": {
+    "message": "Nur Liste",
+    "description": "Site rules mode: only the listed sites are allowed. Short, half the popup width"
+  },
+  "sitesDescBlock": {
+    "message": "Der Agent darf alle Websites außer diesen nutzen.",
+    "description": "Explains the \"All except listed\" mode, shown under the mode switch"
+  },
+  "sitesDescAllow": {
+    "message": "Der Agent darf nur diese Websites nutzen.",
+    "description": "Explains the \"Only listed\" mode, shown under the mode switch"
+  },
+  "sitesNote": {
+    "message": "Subdomains gelten mit. Nur Sie können diese Liste ändern.",
+    "description": "Note under the site rules explanation"
+  },
+  "sitesEmptyBlock": {
+    "message": "Keine Websites in der Liste: Der Agent darf alle nutzen.",
+    "description": "Empty list in the \"All except listed\" mode"
+  },
+  "sitesEmptyAllow": {
+    "message": "Keine Websites in der Liste: Der Agent darf keine nutzen.",
+    "description": "Empty list in the \"Only listed\" mode"
+  },
+  "sitesInputLabel": {
+    "message": "Website hinzufügen",
+    "description": "Accessible name of the text field for a site to add"
+  },
+  "btnAdd": {
+    "message": "Hinzufügen",
+    "description": "Button that adds the typed site to the list"
+  },
+  "sitesBlockCurrent": {
+    "message": "{host} sperren",
+    "description": "Button that adds the current tab's site to the blocked list; {host} is a host name"
+  },
+  "sitesAllowCurrent": {
+    "message": "{host} erlauben",
+    "description": "Button that adds the current tab's site to the allowed list; {host} is a host name"
+  },
+  "sitesRemove": {
+    "message": "{host} entfernen",
+    "description": "Tooltip and accessible name of the button that removes a site from the list; {host} is a host name"
+  },
+  "sitesErrInvalid": {
+    "message": "Geben Sie einen Website-Namen wie example.com ein.",
+    "description": "Error under the text field when the entry is not a site name"
+  },
+  "sitesErrFull": {
+    "message": "Die Liste ist voll ({n} Websites). Entfernen Sie zuerst eine.",
+    "description": "Error when no more sites can be added; {n} is the maximum"
+  },
+  "sitesErrFailed": {
+    "message": "Die Änderung konnte nicht gespeichert werden. Versuchen Sie es erneut.",
+    "description": "Error when the change could not be made"
   }
 }
