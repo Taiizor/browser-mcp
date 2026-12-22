@@ -97,9 +97,10 @@ interface Popup {
 }
 
 /**
- * Whether two PNGs show the same picture. Chrome blends the dimmed page behind
- * the dialog with rounding differences of a few steps from run to run; such a
- * file must not count as changed.
+ * Whether two PNGs show the same picture. Now and then Chrome rounds the blending
+ * of translucent layers (dialog backdrop, menu shadow) differently in a few
+ * pixels; such a file must not count as changed. A real change either moves some
+ * pixel by a lot (text, icons) or many pixels at all (a colour).
  */
 function samePicture(a: string, b: string): Promise<boolean> {
   const pixels = async (base64: string) => {
@@ -110,7 +111,16 @@ function samePicture(a: string, b: string): Promise<boolean> {
     ctx.drawImage(img, 0, 0);
     return ctx.getImageData(0, 0, img.width, img.height).data;
   };
-  return Promise.all([pixels(a), pixels(b)]).then(([x, y]) => x.length === y.length && x.every((v, i) => Math.abs(v - y[i]) <= 8));
+  return Promise.all([pixels(a), pixels(b)]).then(([x, y]) => {
+    if (x.length !== y.length) return false;
+    let differing = 0;
+    for (let i = 0; i < x.length; i++) {
+      const d = Math.abs(x[i] - y[i]);
+      if (d > 48) return false;
+      if (d > 0) differing++;
+    }
+    return differing < x.length * 0.001;
+  });
 }
 
 async function capture(b: E2eBrowser, name: string, d: Demo, act?: (p: Popup) => Promise<void>): Promise<void> {

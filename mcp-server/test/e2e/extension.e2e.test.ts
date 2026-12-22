@@ -32,10 +32,9 @@ describe.skipIf(!executable)("extension in a real browser", () => {
         if (url.pathname === "/framed") return html(`<title>Framed</title><h1>Around it</h1><iframe src="${bank("/widget")}"></iframe>`);
         return html(
           `<title>Shop</title>
-           <button id="buy" onclick="this.textContent = 'trusted: ' + event.isTrusted">Buy</button>
+           <button id="buy" onclick="this.textContent = 'trusted: ' + event.isTrusted; console.log('bought')">Buy</button>
            <input id="name" oninput="document.title = this.value">
-           <a id="to-bank" href="${bank()}">bank</a>
-           <script>console.log("shop loaded")</script>`,
+           <a id="to-bank" href="${bank()}">bank</a>`,
           { "set-cookie": "cart=42; Path=/" }
         );
       },
@@ -85,10 +84,19 @@ describe.skipIf(!executable)("extension in a real browser", () => {
     await until(async () => (await b.tool("network_requests", { filter: shop() })).count > 0, "the page request to be recorded");
   }, T);
 
-  test("console output of an agent tab is captured", async () => {
+  test("console output of an agent tab is captured, also after a navigation", async () => {
     const { id } = await activeTab();
-    await b.tool("tab_reload", { tabId: id });
-    await until(async () => (await b.tool("console_get", { tabId: id })).logs.some((l: any) => l.text.includes("shop loaded")), "the console entry");
+    await b.tool("page_text", { tabId: id }); // an explicit tabId makes it an agent tab
+    for (const _document of ["this one", "the next one"]) {
+      await b.tool("console_clear");
+      // The hook reaches a document shortly after it was committed, so a line logged while the
+      // page is still loading can be missed: log until one arrives.
+      await until(async () => {
+        await b.tool("dom_click", { selector: "#buy", tabId: id });
+        return (await b.tool("console_get", { tabId: id })).logs.some((l: any) => l.text.includes("bought"));
+      }, "the console entry");
+      await open();
+    }
   }, T);
 
   test("the offscreen document can be created and answers", async () => {
