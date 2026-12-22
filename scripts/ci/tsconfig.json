@@ -1,5 +1,5 @@
-// Type-checks the CI scripts with mcp-server's TypeScript and Bun types (Bun runs them
-// without checking types). From mcp-server: bunx tsc -p ../scripts/ci/tsconfig.json
+// Type-checks the CI scripts and docs/screenshots/capture-popup.ts with mcp-server's
+// TypeScript and Bun types (Bun runs them without checking types). From mcp-server: bunx tsc -p ../scripts/ci/tsconfig.json
 {
   "compilerOptions": {
     "target": "ES2022",
@@ -11,5 +11,5 @@
     "types": ["bun"],
     "typeRoots": ["../../mcp-server/node_modules/@types"]
   },
-  "include": ["*.ts"]
+  "include": ["*.ts", "../../docs/screenshots/*.ts"]
 }

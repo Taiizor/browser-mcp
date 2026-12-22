@@ -3,7 +3,7 @@
 # Usage:
 #   ./generate-store-shots.ps1
 #
-# Inputs (same folder):
+# Inputs (same folder; capture-popup.ts takes them and then runs this script):
 #   popup-permissions.png      popup capture, 360x550 CSS px at 2x (Permissions tab)
 #   popup-history.png          popup capture, 360x550 CSS px at 2x (History tab)
 #   popup-sites.png            popup capture, 360x550 CSS px at 2x (Sites tab)

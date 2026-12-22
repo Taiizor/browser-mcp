@@ -55,6 +55,7 @@
     "build:binaries": "bun scripts/build-binaries.ts --all",
     "docs:tools": "bun scripts/gen-tools-doc.ts",
     "docs:tools:check": "bun scripts/gen-tools-doc.ts --check",
+    "docs:screenshots": "bun ../docs/screenshots/capture-popup.ts",
     "prepack": "bun scripts/pack-assets.ts copy",
     "postpack": "bun scripts/pack-assets.ts clean"
   },

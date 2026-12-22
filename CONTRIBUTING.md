@@ -208,6 +208,10 @@ cd mcp-server && bun run build:binary && cd .. && bun scripts/ci/smoke-binary.ts
   hiding apply to them. A changed tool, parameter or description needs `bun run docs:tools`
   in `mcp-server/` (it rewrites the reference block of `docs/tools.md`; CI fails when it is
   stale), and a new tool also the counts it reports in `README.md` and `docs/toolsets.md`.
+- A visible change to the popup needs new screenshots: `bun run docs:screenshots` in
+  `mcp-server/` captures the real popup with demo data into `docs/screenshots/` and, on
+  Windows, rebuilds the store images from it. It uses the browser of the
+  [e2e tests](#tests); an unchanged popup gives unchanged files.
 
 ### Locales
 
@@ -281,8 +285,9 @@ Conventional Commits style (`feat:`, `fix:`, `docs:`, `chore:`) is preferred.
 
 Maintainers cut releases from `develop` with a version bump in `mcp-server/package.json`
 and `extension/manifest.json` (and the pinned version in the docs, plus `bun run docs:tools`,
-whose header names the version); CI fails when they differ. `bun run build:binaries` in `mcp-server/` builds the standalone executables for the
-release.
+whose header names the version); CI fails when they differ. `bun run docs:screenshots` puts
+the new version into the popup screenshots. `bun run build:binaries` in `mcp-server/` builds
+the standalone executables for the release.
 
 ## License
 
