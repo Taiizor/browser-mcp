@@ -4,7 +4,7 @@
     "description": "Extension name"
   },
   "extDescription": {
-    "message": "Full-authority browser bridge for MCP servers: DOM, tabs, network, console, CDP.",
+    "message": "Lets AI agents use your own browser through MCP: DOM, tabs, network, console, CDP. You decide which actions and sites are allowed.",
     "description": "Extension description"
   },
   "actionTitle": {

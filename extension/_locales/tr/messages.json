@@ -4,7 +4,7 @@
     "description": "Extension name"
   },
   "extDescription": {
-    "message": "MCP sunucuları için tam yetkili tarayıcı köprüsü: DOM, sekmeler, ağ, konsol, CDP.",
+    "message": "Yapay zekâ ajanları MCP ile kendi tarayıcınızı kullanır: DOM, sekmeler, ağ, konsol, CDP. İzinli işlem ve siteleri siz seçersiniz.",
     "description": "Extension description"
   },
   "actionTitle": {

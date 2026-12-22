@@ -4,7 +4,7 @@
     "description": "Extension name"
   },
   "extDescription": {
-    "message": "Bridge browser ad autorità completa per server MCP: DOM, schede, rete, console, CDP.",
+    "message": "Consente agli agenti IA di usare il tuo browser tramite MCP: DOM, schede, rete, console, CDP. Tu decidi quali azioni e siti.",
     "description": "Extension description"
   },
   "actionTitle": {

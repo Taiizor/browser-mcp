@@ -4,7 +4,7 @@
     "description": "Extension name"
   },
   "extDescription": {
-    "message": "Puente de navegador con autoridad total para servidores MCP: DOM, pestañas, red, consola, CDP.",
+    "message": "Permite a agentes de IA usar tu navegador mediante MCP: DOM, pestañas, red, consola, CDP. Tú decides qué acciones y sitios.",
     "description": "Extension description"
   },
   "actionTitle": {

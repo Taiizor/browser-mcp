@@ -1,4 +1,4 @@
-# Browser MCP — Full-Authority Browser Bridge (Chromium)
+# Browser MCP — Browser Bridge for AI Agents (Chromium)
 
 [![CI](https://github.com/Taiizor/browser-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/Taiizor/browser-mcp/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)

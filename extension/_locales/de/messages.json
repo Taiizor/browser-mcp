@@ -4,7 +4,7 @@
     "description": "Extension name"
   },
   "extDescription": {
-    "message": "Vollwertige Browser-Brücke für MCP-Server: DOM, Tabs, Netzwerk, Konsole, CDP.",
+    "message": "Lässt KI-Agenten Ihren Browser über MCP nutzen: DOM, Tabs, Netzwerk, Konsole, CDP. Sie bestimmen, was und wo erlaubt ist.",
     "description": "Extension description"
   },
   "actionTitle": {

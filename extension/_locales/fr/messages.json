@@ -4,7 +4,7 @@
     "description": "Extension name"
   },
   "extDescription": {
-    "message": "Passerelle de navigateur complète pour serveurs MCP : DOM, onglets, réseau, console, CDP.",
+    "message": "Permet aux agents IA d'utiliser votre navigateur via MCP : DOM, onglets, réseau, console, CDP. Vous choisissez actions et sites.",
     "description": "Extension description"
   },
   "actionTitle": {

@@ -4,7 +4,7 @@
     "description": "Extension name"
   },
   "extDescription": {
-    "message": "MCP 서버를 위한 최고 권한 브라우저 브리지: DOM, 탭, 네트워크, 콘솔, CDP.",
+    "message": "AI 에이전트가 MCP로 사용자의 브라우저를 사용합니다: DOM, 탭, 네트워크, 콘솔, CDP. 허용할 작업과 사이트는 사용자가 정합니다.",
     "description": "Extension description"
   },
   "actionTitle": {

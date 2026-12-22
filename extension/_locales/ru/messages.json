@@ -4,7 +4,7 @@
     "description": "Extension name"
   },
   "extDescription": {
-    "message": "Полномочный браузерный мост для MCP-серверов: DOM, вкладки, сеть, консоль, CDP.",
+    "message": "ИИ-агенты работают в вашем браузере через MCP: DOM, вкладки, сеть, консоль, CDP. Вы решаете, какие действия и сайты разрешены.",
     "description": "Extension description"
   },
   "actionTitle": {

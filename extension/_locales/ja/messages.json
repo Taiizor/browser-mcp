@@ -4,7 +4,7 @@
     "description": "Extension name"
   },
   "extDescription": {
-    "message": "MCPサーバー用の完全権限ブラウザブリッジ: DOM、タブ、ネットワーク、コンソール、CDP。",
+    "message": "AIエージェントがMCP経由であなたのブラウザを操作: DOM、タブ、ネットワーク、コンソール、CDP。許可する操作とサイトはあなたが決めます。",
     "description": "Extension description"
   },
   "actionTitle": {
