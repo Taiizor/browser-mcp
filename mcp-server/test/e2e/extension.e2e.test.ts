@@ -29,6 +29,17 @@ describe.skipIf(!executable)("extension in a real browser", () => {
       fetch(req) {
         const url = new URL(req.url);
         if (url.hostname === "bank.localhost") return html("<title>My bank</title><p>SECRET BALANCE</p>", { "set-cookie": "sid=BANKSECRET; Path=/" });
+        if (url.pathname === "/noisy") {
+          return html(
+            `<title>Noisy</title><script>
+               console.log("while loading", { items: [1, 2], when: new Date(0) });
+               console.warn("second");
+               setTimeout(() => { throw new Error("boom"); }, 0);
+             </script><img src="/missing.png"><iframe srcdoc="<script>console.log('in a frame')</script>"></iframe>
+             <button id="more" onclick="console.log('after loading')">more</button>`
+          );
+        }
+        if (url.pathname === "/missing.png") return new Response("", { status: 404 });
         if (url.pathname === "/framed") return html(`<title>Framed</title><h1>Around it</h1><iframe src="${bank("/widget")}"></iframe>`);
         return html(
           `<title>Shop</title>
@@ -97,6 +108,36 @@ describe.skipIf(!executable)("extension in a real browser", () => {
       }, "the console entry");
       await open();
     }
+  }, T);
+
+  test("includeEarlier: what a page logged while it loaded, also in a tab the agent never touched", async () => {
+    const { targetId } = await b.cdp.send("Target.createTarget", { url: shop("/noisy") });
+    const tab = await until(async () => (await b.tool<any[]>("tab_list")).find((t) => t.title === "Noisy"), "the user's tab");
+    await sleep(500);
+    expect((await b.tool("console_get", { tabId: tab.id })).count).toBe(0);
+
+    const read = async () => (await b.tool("console_get", { tabId: tab.id, includeEarlier: true })).logs as Array<{ level: string; text: string }>;
+    const first = await read();
+    expect(first.filter((l) => l.level !== "error")).toMatchObject([
+      { level: "log", text: expect.stringMatching(/^while loading \{"items":\[1,2\],"when":".*1970/) },
+      { level: "warn", text: "second" },
+    ]); // (nothing from the iframe)
+    expect(first.some((l) => l.level === "error" && l.text.startsWith("Uncaught Error: boom"))).toBe(true);
+    expect(first.some((l) => l.level === "error" && l.text.includes("/missing.png"))).toBe(true);
+    expect(await b.inWorker(`agentTabs.has(${tab.id})`)).toBe(false);
+
+    // Now with the page hook in place as well: every line once.
+    await b.tool("page_text", { tabId: tab.id });
+    await until(async () => {
+      await b.tool("dom_click", { selector: "#more", tabId: tab.id });
+      return (await b.tool("console_get", { tabId: tab.id })).count > 0;
+    }, "the hook to record");
+    const clicks = (l: { text: string }) => l.text === "after loading";
+    const [hook, all] = [(await b.tool("console_get", { tabId: tab.id })).logs, await read()];
+    expect(all.filter((l) => l.text.startsWith("while loading"))).toHaveLength(1);
+    expect(all.filter(clicks).length).toBeGreaterThanOrEqual(hook.filter(clicks).length);
+    expect((await read()).length).toBe(all.length);
+    await b.cdp.send("Target.closeTarget", { targetId });
   }, T);
 
   test("the offscreen document can be created and answers", async () => {

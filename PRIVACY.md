@@ -54,7 +54,11 @@ the server have completed their pairing handshake.
   it without naming a tab), only while the extension is connected (after 15 seconds without
   the server, capture stops until it reconnects), and only messages logged after the tab
   became an agent tab. Each message is capped at 4,000 characters and rate limited.
-  Messages are sent to the local MCP server as they happen.
+  Messages are sent to the local MCP server as they happen. In addition, your assistant can
+  ask for the messages Chrome itself keeps for the page that is open in a tab
+  (`console_get` with `includeEarlier`): these can be older than its work in that tab, and
+  the tab need not be an agent tab. They are read only at that moment, and Chrome shows its
+  debugging bar while it happens. Your **Sites** rules apply.
 - **JavaScript dialogs** (switch `dialog_get`) — on tabs your assistant opened or
   targeted by ID, the text of alert/confirm/prompt dialogs and the automatic answer are
   kept inside the extension until your assistant reads them with `dialog_get`.

@@ -240,7 +240,12 @@ paired:
   permanent agent tab. It gets console capture only, never automatic dialog answers, and loses even that on a
   main-frame cross-origin navigation the agent did not cause, when it closes, or when the bridge has been down
   for 15 s. Targeting it later with an explicit `tabId` makes it a full agent tab.
-- Messages logged before a tab became an agent tab are not captured.
+- The hook reaches a new document shortly after it was committed, and sees nothing logged before that: not the
+  first lines a page writes while it loads, nor anything from before the tab became an agent tab.
+- `console_get` with `includeEarlier: true` fills that gap from Chrome's own store: the last 1,000 messages of the
+  document that is open now (main frame), uncaught errors included, plus browser messages such as failed
+  requests and CSP violations when `network_requests` is on. It works on any tab the agent may use, not only on
+  agent tabs, and does not turn it into one. Chrome shows its "is debugging this browser" bar while it reads.
 - `dialog_policy` (auto-accept, prompt text, `blockUnload`) applies to agent tabs only, survives service-worker
   restarts, and `blockUnload` can be switched on and off live.
 - If the bridge stays disconnected for 15 s, agent tabs get native dialogs back and console capture stops until

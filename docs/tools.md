@@ -682,6 +682,7 @@ Read captured page console logs (filter by level and tab). Falls back to this se
 | `level` | "all" \| "log" \| "info" \| "warn" \| "error" \| "debug" | no |  | Log level filter (default all) |
 | `limit` | integer | no | 1..5000 | Max entries from the tail (default 200) |
 | `tabId` | integer | no |  | Only entries from this tab (see tab_list). Omit for all tabs. |
+| `includeEarlier` | boolean | no |  | Also return what the open document logged before capture started, such as lines written while it loaded, with uncaught errors and browser messages (failed requests, CSP). Reads one tab: tabId, else the active tab. Chrome shows its debugging bar for a moment. Default false. |
 
 #### `console_clear` — Clear console
 
@@ -1715,6 +1716,12 @@ resolved paths.
   active tab, which stays a fallback tab: it never gets the dialog hook of an agent tab.
 - Inside the extension the recording is read from the offscreen document in 6 MiB chunks; it reaches the server
   as one WebSocket message (at most 256 MiB including base64 overhead, so about 190 MiB of audio).
+
+**Console.**
+- `console_get` returns what was captured since the tab became an agent tab, without the first lines a page writes
+  while it loads. `includeEarlier: true` adds what Chrome itself stored for the open document: one tab per call,
+  nothing from earlier documents beyond what was captured, and the debugger is attached for a moment. A failure
+  is returned as an error, never replaced by the server's buffer. `console_clear` does not empty Chrome's store.
 
 **Network.**
 - `network_requests` / `console_get` filter by `tabId` only when given (omit for all tabs). When the extension

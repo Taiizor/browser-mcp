@@ -13,6 +13,12 @@ import {
   type ToolKit,
 } from "../tool-kit.js";
 
+/** console_get's answer; includesEarlier is set by extensions that know the option. */
+interface ConsoleResult {
+  includesEarlier?: boolean;
+  [key: string]: unknown;
+}
+
 export function registerConsoleTools(kit: ToolKit): void {
   kit.define({
     name: "console_get",
@@ -23,18 +29,28 @@ export function registerConsoleTools(kit: ToolKit): void {
       level: z.enum(["all", "log", "info", "warn", "error", "debug"]).optional().describe("Log level filter (default all)"),
       limit: limitParam(5000, "Max entries from the tail (default 200)"),
       tabId: TabIdAllTabs,
+      includeEarlier: z
+        .boolean()
+        .optional()
+        .describe(
+          "Also return what the open document logged before capture started, such as lines written while it loaded, with uncaught errors and browser messages (failed requests, CSP). Reads one tab: tabId, else the active tab. Chrome shows its debugging bar for a moment. Default false."
+        ),
     },
     annotations: READ_ONLY,
-    handler: async ({ level, limit, tabId }, ctx) => {
+    handler: async ({ level, limit, tabId, includeEarlier }, ctx) => {
       // Ask the extension for fresh data first, fall back to the bridge buffer
       try {
         // tabId is a filter, not a command target: payload only (the extension
         // reads payload.tabId), so the tab is not marked as being under automation.
-        const r = await ctx.send("console_get", { level, limit, tabId });
+        const r = await ctx.send<ConsoleResult>("console_get", { level, limit, tabId, includeEarlier });
+        if (includeEarlier && r?.includesEarlier !== true) {
+          return textResult({ ...r, warning: "This extension version does not support includeEarlier: earlier messages are missing. Update the extension." });
+        }
         return textResult(r);
       } catch (e) {
-        // Permission denials must surface (not silently downgrade to the buffer).
-        if (isPermissionError(e)) throw e;
+        // Permission denials must surface (not silently downgrade to the buffer), and so must
+        // a failed includeEarlier: the buffer never holds what it asks for.
+        if (isPermissionError(e) || includeEarlier) throw e;
         assertNotKnownDisabled(ctx.bridge, "console_get");
         const lvl = level ?? "all";
         const lim = limit ?? 200;

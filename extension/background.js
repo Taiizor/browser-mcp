@@ -886,11 +886,13 @@ async function commandHost(action, tabId, payload) {
   const a = normalizeAction(action);
   if (!PERM_ALL_SET.has(a)) return "";
   if (a === "tab_create") return urlHostname(bg2aNormalizeUrl(payload && payload.url));
+  const readsPage = a === "console_get" && !!payload && payload.includeEarlier === true;
+  if (readsPage && Number.isInteger(payload.tabId)) tabId = payload.tabId;
   if (Number.isInteger(tabId) && tabId >= 0) {
     const t = await chrome.tabs.get(tabId);
     return urlHostname(t && (t.url || t.pendingUrl));
   }
-  if (TABLESS_ACTIONS.has(a)) return "";
+  if (TABLESS_ACTIONS.has(a) && !readsPage) return "";
   const [t] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
   return urlHostname(t && (t.url || t.pendingUrl));
 }
@@ -3985,6 +3987,157 @@ async function releaseAudioRecordings(match) {
   );
 }
 
+// ----- console_get includeEarlier: the messages Chrome keeps itself -----
+// The page hook (mcpPageHookMain) reaches a document shortly after it was
+// committed and sees nothing logged before that. Chrome stores the console
+// messages and uncaught errors of the current document (the last 1000) and
+// replays them when Runtime is enabled, as for DevTools opened later. Only the
+// main frame's own world counts, as with the hook. Log.* holds the browser's
+// own messages (failed requests, CSP violations ...); they name requested URLs,
+// so they need network_requests as well.
+const CDP_CONSOLE_LEVELS = { warning: "warn", assert: "error", verbose: "debug", error: "error", info: "info", debug: "debug" };
+const CDP_CONSOLE_SKIP = new Set(["clear", "endGroup", "profile", "profileEnd"]);
+
+// Runs in the page on one logged object or array (`this`): the hook's format,
+// data properties only.
+function mcpStoredArgMain() {
+  const MAX = 4000;
+  const quote = JSON.stringify;
+  let used = 0;
+  const ser = (v, depth, seen) => {
+    const t = typeof v;
+    if (t === "string") return quote(v.length > 300 ? v.slice(0, 300) + "…" : v);
+    if (t === "bigint") return v + "n";
+    if (t === "function") return "[Function]";
+    if (v === null || t !== "object") return String(v);
+    if (seen.includes(v)) return "[Circular]";
+    if (v instanceof Error || v instanceof Date) return quote(String(v));
+    const list = Array.isArray(v);
+    if (depth >= 3) return list ? "[Array]" : "[Object]";
+    const keys = Object.keys(v);
+    const parts = [];
+    for (const k of keys.slice(0, 50)) {
+      if (used > MAX) break;
+      const d = Object.getOwnPropertyDescriptor(v, k);
+      const s = (list ? "" : quote(k) + ":") + (d && "value" in d ? ser(d.value, depth + 1, [...seen, v]) : '"[Getter]"');
+      used += s.length;
+      parts.push(s);
+    }
+    if (keys.length > parts.length) parts.push("…");
+    return list ? `[${parts.join(",")}]` : `{${parts.join(",")}}`;
+  };
+  return ser(this, 0, []).slice(0, MAX);
+}
+
+// Text of one Runtime.RemoteObject.
+async function bg2cStoredArg(dbg, a) {
+  if (a.type === "string") return String(a.value);
+  if (a.type === "undefined") return "undefined";
+  if (a.type === "function") return "[Function]";
+  if (a.objectId && a.type === "object" && (a.subtype === undefined || a.subtype === "array")) {
+    try {
+      const r = await cdpSend(dbg, "Runtime.callFunctionOn", {
+        objectId: a.objectId,
+        functionDeclaration: String(mcpStoredArgMain),
+        returnByValue: true,
+        silent: true,
+      });
+      if (r && r.result && typeof r.result.value === "string") return r.result.value;
+    } catch {}
+  }
+  if (a.unserializableValue !== undefined) return String(a.unserializableValue);
+  if (a.value !== undefined) return String(a.value); // numbers, booleans, null
+  return capStr(a.description || a.className || a.type, 1500); // errors with their stack, nodes, dates ...
+}
+
+// The tab's console, oldest first, at most `limit` entries of `level`: what the
+// hook recorded from earlier documents, then the stored messages of this one.
+async function bg2cConsoleWithEarlier(tabId, level, limit, ctx) {
+  const signal = ctx && ctx.signal;
+  return await withDebugger(tabId, async (dbg) => {
+    const contexts = new Map(); // execution context id -> auxData
+    const raw = []; // { kind: "console" | "exception" | "browser", ts, level, ... }
+    const onEvent = (source, method, params) => {
+      if (!source || source.tabId !== tabId || !params) return;
+      if (method === "Runtime.executionContextCreated") {
+        const c = params.context || {};
+        contexts.set(c.id, c.auxData || {});
+      } else if (method === "Runtime.consoleAPICalled") {
+        if (CDP_CONSOLE_SKIP.has(params.type)) return;
+        raw.push({
+          kind: "console",
+          ts: params.timestamp,
+          level: CDP_CONSOLE_LEVELS[params.type] || "log",
+          context: params.executionContextId,
+          args: params.args || [],
+          prefix: params.type === "assert" ? "Assertion failed: " : "",
+        });
+      } else if (method === "Runtime.exceptionThrown") {
+        const d = params.exceptionDetails || {};
+        const what = (d.exception && (d.exception.description || d.exception.value)) || "";
+        raw.push({ kind: "exception", ts: params.timestamp, level: "error", context: d.executionContextId, text: `${d.text || "Uncaught"} ${what}`.trim() });
+      } else if (method === "Log.entryAdded") {
+        const e = params.entry || {};
+        const urls = [e.url, ...(String(e.text || "").match(/\bhttps?:\/\/[^\s'"<>)]+/g) || [])];
+        if (!urls.every((u) => spySiteAllowed(tabId, u, ""))) return;
+        raw.push({ kind: "browser", ts: e.timestamp, level: CDP_CONSOLE_LEVELS[e.level] || "log", text: `${e.text || ""}${e.url ? ` (${e.url})` : ""}` });
+      }
+    };
+    const frameOf = async () => (await cdpSend(dbg, "Page.getFrameTree", {})).frameTree.frame;
+    chrome.debugger.onEvent.addListener(onEvent);
+    let frame;
+    try {
+      frame = await frameOf();
+      // The replay happens on the change from disabled to enabled.
+      for (const domain of isAllowed("network_requests") ? ["Runtime", "Log"] : ["Runtime"]) {
+        await cdpSend(dbg, `${domain}.disable`, {});
+        await cdpSend(dbg, `${domain}.enable`, {});
+      }
+      // (This answer also comes after every replayed event.)
+      if ((await frameOf()).loaderId !== frame.loaderId) throw new Error("The page navigated while its console was being read; try again");
+    } finally {
+      chrome.debugger.onEvent.removeListener(onEvent);
+    }
+    throwIfAborted(signal);
+    const own = raw.filter((e) => {
+      if (e.kind === "browser") return true;
+      const aux = contexts.get(e.context);
+      return !!aux && aux.isDefault !== false && aux.frameId === frame.id;
+    });
+    // The hook saw the later part of this document as well: its entries count
+    // only up to the first stored message (console.clear() empties Chrome's
+    // store, so entries from before it stay).
+    const since = Math.floor(Math.min(...own.filter((e) => e.kind !== "browser").map((e) => e.ts)));
+    const merged = consoleLogs
+      .filter((e) => e.tabId === tabId && e.ts < since)
+      .concat(own)
+      .filter((e) => level === "all" || e.level === level)
+      .sort((a, b) => a.ts - b.ts)
+      .slice(-limit);
+    const logs = [];
+    for (const e of merged) {
+      if (!e.kind) {
+        logs.push(e);
+        continue;
+      }
+      let text = e.text;
+      if (e.kind === "console") {
+        throwIfAborted(signal);
+        const parts = [];
+        for (const a of e.args.slice(0, 50)) parts.push(await bg2cStoredArg(dbg, a));
+        text = e.prefix + parts.join(" ");
+      }
+      if (text.includes("__mcpConsole") || text.includes("__mcpDialog")) continue; // the hook's own relay, logged by the page
+      logs.push({ level: e.level, text: capStr(text, 4000), url: capStr(frame.url, 2048), tabId, frameId: 0, ts: Math.floor(e.ts) });
+    }
+    // Another holder may keep the session: leave nothing enabled or referenced.
+    for (const [method, params] of [["Runtime.releaseObjectGroup", { objectGroup: "console" }], ["Runtime.disable", {}], ["Log.disable", {}]]) {
+      await cdpSend(dbg, method, params).catch(() => {});
+    }
+    return logs;
+  });
+}
+
 // ---------- BG2a helpers: URLs, page_wait, trusted input, keys, AX tree, clipboard ----------
 const bg2aSleep = (ms, signal) => abortableSleep(ms, signal);
 const bg2aHas = (obj, k) => typeof k === "string" && Object.prototype.hasOwnProperty.call(obj, k);
@@ -5773,6 +5926,13 @@ async function handleCommand(action, payload, tabId, ctx = {}) {
       const tid = Number.isInteger(payload.tabId) ? payload.tabId : Number.isInteger(tabId) ? tabId : undefined;
       const lvl = payload.level || "all";
       const lim = payload.limit || 200;
+      if (bg2cBool(payload, "includeEarlier", false)) {
+        // Needs one tab. Naming it is still only a filter: the tab does not become an agent tab.
+        const id = tid ?? (await activeTabId(ctx));
+        await assertTabSite(id, ctx);
+        const logs = await bg2cConsoleWithEarlier(id, lvl, lim, ctx);
+        return { count: logs.length, logs, tabId: id, includesEarlier: true };
+      }
       const arr = consoleLogs
         .filter((e) => tid === undefined || e.tabId === tid)
         .filter((e) => lvl === "all" || e.level === lvl)
