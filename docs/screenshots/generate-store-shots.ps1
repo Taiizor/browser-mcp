@@ -6,9 +6,11 @@
 # Inputs (same folder):
 #   popup-permissions.png      popup capture, 360x550 CSS px at 2x (Permissions tab)
 #   popup-history.png          popup capture, 360x550 CSS px at 2x (History tab)
+#   popup-sites.png            popup capture, 360x550 CSS px at 2x (Sites tab)
 # Outputs (same folder):
 #   store-1-permissions.png    1280x800 store screenshot
 #   store-2-history.png        1280x800 store screenshot
+#   store-3-sites.png          1280x800 store screenshot
 #   social-preview-1280x640.png GitHub social preview
 #
 # Requires: Windows PowerShell 5.1+ (uses System.Drawing).
@@ -91,6 +93,13 @@ New-StoreShot (Join-Path $Here 'popup-history.png') 'Full transparency.' @(
   'Failed commands at a glance',
   'Typed text is never stored'
 ) (Join-Path $Here 'store-2-history.png')
+
+New-StoreShot (Join-Path $Here 'popup-sites.png') 'Off-limits sites.' @(
+  'Keep the agent off chosen sites',
+  'Or only on the sites you list',
+  'Covers cookies and history too',
+  'Only you can change the list'
+) (Join-Path $Here 'store-3-sites.png')
 
 # GitHub social preview (1280x640, upload via repo Settings > Social preview)
 $SW = 1280; $SH = 640

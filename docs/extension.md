@@ -78,6 +78,8 @@ leaves the switches as they were. Switching off never asks.
 
 ### Sites
 
+<img src="screenshots/popup-sites.png" width="260" alt="Sites tab: the two modes, the field to add a site and the list of blocked sites">
+
 Which sites the agent may use. What the rules cover: [site rules](#site-rules).
 
 - **All except listed** (the default): the agent can use every site except the ones in the list. An empty list
