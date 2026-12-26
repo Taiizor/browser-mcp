@@ -1,6 +1,6 @@
 {
   "name": "@taiizor/browser-mcp",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "description": "Chromium extension bridge MCP server - full browser automation (tabs, DOM, network, console)",
   "keywords": [
     "mcp",
