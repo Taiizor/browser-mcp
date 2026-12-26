@@ -311,6 +311,12 @@ remedy of each state, see [docs/pairing.md](docs/pairing.md).
   naming screenshots, pictures, display items, layers or skia. This condition depends
   on the arguments, so it is checked when the call runs and is not part of
   `REQUIRES`.
+- **Cookies in captured requests.** `network_bodies` returns request headers as
+  the debugger reports them, `HttpOnly` cookies included. While `cookies_list`
+  is off, the extension replaces the value of the `Cookie` header on every read.
+  Other credentials in captured traffic (`Authorization` headers, tokens in URLs
+  and bodies) are not covered by the Cookies switches: switch off the **Network:
+  Observe** category to keep them from the agent.
 - **Restricted by default.** A new install starts with every action of the
   high-risk categories (Power, Cookies, Storage, Sessions & State, Clipboard,
   Browsing Data, System) disabled. The extension takes it for a new one when

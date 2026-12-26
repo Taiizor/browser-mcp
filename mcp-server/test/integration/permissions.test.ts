@@ -41,6 +41,22 @@ describe("permission gate", () => {
     expect(h.store.local.mcpDisabled).toEqual(expect.arrayContaining(["tabs_list", "network_requests", "dom_click"]));
   }, T);
 
+  test("network_bodies shows the Cookie header only while cookies_list is on, also for earlier records", async () => {
+    h = await ExtHarness.create();
+    await h.server.send("network_mock_start", {}, 1);
+    const headers = { Accept: "*/*", Cookie: "sid=SECRET", cookie: "sid=SECRET" };
+    h.chrome.events.debuggerEvent.emit({ tabId: 1 }, "Fetch.requestPaused", { requestId: "r1", resourceType: "XHR", request: { url: "https://example.com/api", method: "GET", headers } });
+    const read = async () => (await h!.server.send<any>("network_bodies", {}, 1)).items.map((i: any) => i.headers);
+    expect(await read()).toEqual([headers]);
+
+    await h.popup({ type: "mcp-perms-set", action: "cookies_list", enabled: false });
+    const hidden = "(hidden: cookies_list is switched off)";
+    expect(await read()).toEqual([{ Accept: "*/*", Cookie: hidden, cookie: hidden }]);
+
+    await h.popup({ type: "mcp-perms-set", action: "cookies_list", enabled: true });
+    expect(await read()).toEqual([headers]);
+  }, T);
+
   test("upgrade from 0.3.5: new actions of a category switched off entirely start disabled", async () => {
     // 0.3.5 stored no mcpKnownActions. Both geolocation switches were off, so
     // the new emulation_* actions start off; page_metrics was on, so perf_* stay on.

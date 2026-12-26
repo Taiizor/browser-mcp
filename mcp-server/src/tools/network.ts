@@ -133,7 +133,7 @@ export function registerNetworkTools(kit: ToolKit): void {
     name: "network_bodies",
     title: "Captured request bodies",
     description:
-      "Spy-captured request/response bodies (POST data, response snippets). Requires network_mock_start first (no routes needed). " +
+      "Spy-captured request/response bodies (POST data, response snippets). Requires network_mock_start first (no routes needed). The Cookie header is hidden while the cookies_list switch is off. " +
       "With savePath the complete result is written to that .json file and only a summary is returned.",
     category: "network",
     inputSchema: {

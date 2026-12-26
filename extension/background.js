@@ -2524,6 +2524,17 @@ function spyCaptureAllowed() {
   return permsLoaded && bridgePaired() && isAllowed("network_bodies") && isAllowed("network_requests");
 }
 
+// Unlike webRequest, Fetch.requestPaused reports the Cookie header, HttpOnly
+// cookies included. Its value is handed out only while the agent may list
+// cookies; checked on every read, so records from before a switch-off count too.
+const COOKIE_HEADER_HIDDEN = "(hidden: cookies_list is switched off)";
+function hideCookieHeader(rec) {
+  if (!rec.headers || isAllowed("cookies_list")) return rec;
+  const headers = {};
+  for (const [k, v] of Object.entries(rec.headers)) headers[k] = k.toLowerCase() === "cookie" ? COOKIE_HEADER_HIDDEN : v;
+  return { ...rec, headers };
+}
+
 // ---------- Fetch mock sessions (debugger events) ----------
 chrome.debugger.onEvent.addListener((source, method, params) => {
   const sess = fetchSessions.get(source.tabId);
@@ -6556,7 +6567,7 @@ async function handleCommand(action, payload, tabId, ctx = {}) {
       let items = (sess.bodies || []).slice();
       if (payload.filter) items = items.filter((e) => (e.url || "").includes(payload.filter));
       if (payload.kind) items = items.filter((e) => (e.kind || "response") === payload.kind);
-      items = items.slice(-(payload.limit || 50));
+      items = items.slice(-(payload.limit || 50)).map(hideCookieHeader);
       return { tabId: id, count: items.length, items };
     }
 

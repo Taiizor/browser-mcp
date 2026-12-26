@@ -180,6 +180,8 @@ The **⋯** button in the header opens the menu; Escape or a click outside close
 - `tab_close` on the last tab of the last window quits the browser and therefore also needs `browser_close`.
   `browser_close` (graceful or `force`) honours its switch, using the last known state when the extension is
   silent.
+- **Cookies in captured requests.** `network_bodies` records request headers, `HttpOnly` cookies included. The value
+  of the `Cookie` header is replaced by `(hidden: cookies_list is switched off)` while that switch is off.
 - **Switches gate capture.** With `console_get`, `network_requests` or `dialog_get` off, nothing of that kind is
   recorded, and the server's local fallback buffers are cleared and refuse to answer.
 - **Switching off ends running sessions.** Disabling an action that controls a debugger session (mocking,

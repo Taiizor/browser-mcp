@@ -763,7 +763,7 @@ Set extra HTTP request headers attached to all requests in the tab. They stay ac
 
 destructive, idempotent
 
-Spy-captured request/response bodies (POST data, response snippets). Requires network_mock_start first (no routes needed). With savePath the complete result is written to that .json file and only a summary is returned.
+Spy-captured request/response bodies (POST data, response snippets). Requires network_mock_start first (no routes needed). The Cookie header is hidden while the cookies_list switch is off. With savePath the complete result is written to that .json file and only a summary is returned.
 
 | Parameter | Type | Required | Limits | Description |
 |---|---|---|---|---|
@@ -1742,6 +1742,7 @@ resolved paths.
   the debugger only when nothing else on the tab still needs it.
 - `network_response_body` re-sends a recorded **GET** request in the page; for exact bodies (or non-GET
   requests) use `network_mock_start` before the request, then `network_bodies`.
+- `network_bodies` hides the value of the `Cookie` header while the `cookies_list` switch is off.
 - Captured traffic can hold cookies, tokens and form data, so what the output cap cuts is not saved. For a complete
   copy pass `savePath` (an absolute path; an existing file is replaced only with `overwrite: true`): `har_export`
   writes a HAR file (`.har` or `.json`), `network_bodies` a `.json` file. Both use mode `0600` on POSIX and

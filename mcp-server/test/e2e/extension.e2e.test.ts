@@ -101,6 +101,24 @@ describe.skipIf(!executable)("extension in a real browser", () => {
     await until(async () => (await b.tool("network_requests", { filter: shop() })).count > 0, "the page request to be recorded");
   }, T);
 
+  test("network_bodies hides the Cookie header while cookies are switched off", async () => {
+    const sent = async () => {
+      const { items } = await b.tool("network_bodies", { filter: shop(), kind: "request" });
+      return items.flatMap((i: any) => Object.entries(i.headers).filter(([k]) => k.toLowerCase() === "cookie").map(([, v]) => v));
+    };
+    const allowCookies = (on: boolean) => b.inWorker(`setDisabled(new Set([...disabledActions].filter((a) => a !== "cookies_list").concat(${on ? "[]" : '["cookies_list"]'})), true)`);
+    await open(); // sets the cookie
+    await b.tool("network_mock_start");
+    await open();
+    await until(async () => (await sent()).length > 0, "a request with a cookie");
+    expect(new Set(await sent())).toEqual(new Set(["(hidden: cookies_list is switched off)"]));
+    await allowCookies(true);
+    expect(await sent()).toContain("cart=42");
+    await allowCookies(false);
+    expect(JSON.stringify(await sent())).not.toContain("cart=42");
+    await b.tool("network_mock_stop");
+  }, T);
+
   test("console output of an agent tab is captured, also after a navigation", async () => {
     const { id } = await activeTab();
     await b.tool("page_text", { tabId: id }); // an explicit tabId makes it an agent tab

@@ -63,7 +63,9 @@ the server have completed their pairing handshake.
   targeted by ID, the text of alert/confirm/prompt dialogs and the automatic answer are
   kept inside the extension until your assistant reads them with `dialog_get`.
 - **Request and response bodies** — only for a tab where your assistant started
-  `network_mock_start`, kept inside the extension until that session ends.
+  `network_mock_start`, kept inside the extension until that session ends, together with
+  the request headers. Your assistant sees the cookies in those headers only while the
+  `cookies_list` switch is on.
 - **Requests in flight** — for `page_wait` with `networkIdle`, the extension counts each
   tab's running requests by request ID and start time only (no URLs). The counts stay in
   the extension's memory and are never sent anywhere.
