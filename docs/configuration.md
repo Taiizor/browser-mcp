@@ -37,7 +37,7 @@ Unknown arguments only print a warning (`[browser-mcp] ignoring unknown argument
 |---|---|---|
 | `BROWSER_MCP_PORT` | `8765` | Bridge port ([precedence](#bridge-port)); the generic `PORT` is never used |
 | `BROWSER_MCP_TOOLSETS` | `core` | Start-up toolsets, like `--toolsets` (the flag wins) |
-| `BROWSER_MCP_MAX_OUTPUT_CHARS` | `40000` | Text characters one tool result may return inline (minimum 1000); longer text is cut and saved to a private temp folder that is removed when the server exits (cookie, storage, session and clipboard text is cut but never saved); see [toolsets.md](toolsets.md#output-cap) |
+| `BROWSER_MCP_MAX_OUTPUT_CHARS` | `40000` | Text characters one tool result may return inline (minimum 1000); longer text is cut and saved to a private temp folder that is removed when the server exits (cookie, storage, session, clipboard and network text is cut but never saved); see [toolsets.md](toolsets.md#output-cap) |
 | `BROWSER_MCP_EXTENSION_IDS` | none | Comma-separated trusted extension ids (strict: no trust-on-first-use of ids); `*` = accept any id (legacy, logs a warning) |
 | `BROWSER_MCP_HOME` | `~/.browser-mcp` | [Config directory](#config-directory) |
 | `BROWSER_MCP_PAIR` | off | `1`, `true` or `yes`: same as `--pair` |

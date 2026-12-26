@@ -287,11 +287,11 @@ describe("sensitive categories are never spilled", () => {
     unit = undefined;
   });
 
-  test("the sensitive set is cookies, storage, sessions and clipboard", () => {
-    expect([...SENSITIVE_OUTPUT_CATEGORIES].sort()).toEqual(["clipboard", "cookies", "sessions", "storage"]);
+  test("the sensitive set is cookies, storage, sessions, clipboard and network", () => {
+    expect([...SENSITIVE_OUTPUT_CATEGORIES].sort()).toEqual(["clipboard", "cookies", "network", "sessions", "storage"]);
   });
 
-  test("cut text of cookies / storage / sessions / clipboard tools is not saved; the note says how to get the rest", async () => {
+  test("cut text of cookies / storage / sessions / clipboard / network tools is not saved; the note says how to get the rest", async () => {
     const saved: string[] = [];
     unit = await startUnitServer({
       server: {
@@ -312,6 +312,10 @@ describe("sensitive categories are never spilled", () => {
       ["clipboard_read", {}, "clipboard", "clipboard text is never written to disk"],
       ["sessions_recently_closed", {}, "sessions", "lower maxResults"],
       ["cookies_get", { url: "https://a.test", name: "n" }, "cookies", SENSITIVE_HINT],
+      ["network_requests", {}, "network", "narrow it with filter"],
+      ["network_bodies", {}, "network", "narrow it with filter, kind or limit"],
+      ["har_export", {}, "network", "lower limit"],
+      ["network_response_body", { requestId: "1" }, "network", SENSITIVE_HINT],
     ];
     for (const [tool, args, category, hint] of cases) {
       const res = await unit.call(tool, args);
@@ -324,7 +328,7 @@ describe("sensitive categories are never spilled", () => {
     expect(saved).toEqual([]);
   });
 
-  test("other categories still spill (history, network)", async () => {
+  test("other categories still spill (history, console)", async () => {
     const saved: string[] = [];
     unit = await startUnitServer({
       server: {
@@ -338,8 +342,8 @@ describe("sensitive categories are never spilled", () => {
     });
     unit.bridge.responder = () => ({ items: "x".repeat(5000) });
     await unit.call("history_search", { query: "" });
-    await unit.call("network_requests", {});
-    expect(saved).toEqual(["history_search-output.json", "network_requests-output.json"]);
+    await unit.call("console_get", {});
+    expect(saved).toEqual(["history_search-output.json", "console_get-output.json"]);
   });
 
   test("a tool's own capHint replaces the default hint", async () => {

@@ -21,11 +21,11 @@ more with `browser_toolsets`, or you choose them at start-up with `--toolsets` (
   `openWorldHint`), shown below as *read-only*, *destructive*, *changes state*, *idempotent* and *open world*,
   so clients can ask before destructive calls such as `browser_close`, `tab_close`, deletions,
   `browsing_data_clear`, `clipboard_write`, tools that can write or replace a file (`tab_audio_record_stop`,
-  `tab_audio_capture`, `perf_trace_stop`, `session_state_save`, `cookies_export`), `js_evaluate` and
-  `cdp_send`.
+  `tab_audio_capture`, `perf_trace_stop`, `session_state_save`, `cookies_export`, `har_export`,
+  `network_bodies`), `js_evaluate` and `cdp_send`.
 - **Results** are JSON text unless noted (images, audio and PDFs come as MCP image / audio / resource blocks).
   Text above the [output cap](toolsets.md#output-cap) is cut, and the rest is saved to a private file that is
-  removed when the server exits; cookie, storage, session and clipboard text is cut but never saved.
+  removed when the server exits; cookie, storage, session, clipboard and network text is cut but never saved.
 - **Cancellation:** cancelling an MCP call sends a cancel to the extension. `page_wait` (including its
   network-idle wait), `dom_type`, `network_response_body`, `perf_web_vitals` and `perf_trace_stop` stop at
   once; other commands run to completion and their result is discarded.
@@ -761,9 +761,9 @@ Set extra HTTP request headers attached to all requests in the tab. They stay ac
 
 #### `network_bodies` — Captured request bodies
 
-read-only
+destructive, idempotent
 
-Spy-captured request/response bodies (POST data, response snippets). Requires network_mock_start first (no routes needed).
+Spy-captured request/response bodies (POST data, response snippets). Requires network_mock_start first (no routes needed). With savePath the complete result is written to that .json file and only a summary is returned.
 
 | Parameter | Type | Required | Limits | Description |
 |---|---|---|---|---|
@@ -771,17 +771,21 @@ Spy-captured request/response bodies (POST data, response snippets). Requires ne
 | `kind` | "request" \| "response" | no |  | Only requests (with POST bodies) or only responses |
 | `limit` | integer | no | 1..1000 | Max entries (default 50) |
 | `tabId` | integer | no |  | Tab ID from tab_list. Omit for the active tab. |
+| `savePath` | string | no |  | Absolute .json path to write the complete result to (it can hold cookies, tokens and form data: keep it private). An existing file is only replaced with overwrite:true. |
+| `overwrite` | boolean | no |  | Replace an existing file at savePath (default false) |
 
 #### `har_export` — Export HAR
 
-read-only
+destructive, idempotent
 
-Export captured traffic for a tab as HAR 1.2 (headers included, no bodies).
+Export captured traffic for a tab as HAR 1.2 (headers included, no bodies). With savePath the complete HAR is written to that file and only a summary is returned.
 
 | Parameter | Type | Required | Limits | Description |
 |---|---|---|---|---|
 | `tabId` | integer | no |  | Tab ID from tab_list. Omit for the active tab. |
 | `limit` | integer | no | 1..5000 | Max entries (default 300) |
+| `savePath` | string | no |  | Absolute .har or .json path to write the complete HAR to (URLs and headers can hold tokens: keep it private). An existing file is only replaced with overwrite:true. |
+| `overwrite` | boolean | no |  | Replace an existing file at savePath (default false) |
 
 <a id="toolset-mock"></a>
 
@@ -1738,6 +1742,10 @@ resolved paths.
   the debugger only when nothing else on the tab still needs it.
 - `network_response_body` re-sends a recorded **GET** request in the page; for exact bodies (or non-GET
   requests) use `network_mock_start` before the request, then `network_bodies`.
+- Captured traffic can hold cookies, tokens and form data, so what the output cap cuts is not saved. For a complete
+  copy pass `savePath` (an absolute path; an existing file is replaced only with `overwrite: true`): `har_export`
+  writes a HAR file (`.har` or `.json`), `network_bodies` a `.json` file. Both use mode `0600` on POSIX and
+  return a summary (`savedTo`, `sizeBytes` and the number of entries).
 
 **Emulation.** `emulation_viewport` takes a `device` preset (`iphone-se`, `iphone-15`, `iphone-15-pro-max`,
 `pixel-8`, `galaxy-s24`, `ipad-mini`, `ipad-pro-11`, `laptop-1366`, `desktop-1080p`, `desktop-1440p`) or explicit

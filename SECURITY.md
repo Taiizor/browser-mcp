@@ -486,6 +486,10 @@ are not limited by it.
   `savePath`, a bundle larger than the output cap is refused (an error that
   asks for `savePath`); it is never cut and never written to disk unasked. Both
   tools are annotated as destructive because they can replace a file.
+- `har_export` (`.har` or `.json`) and `network_bodies` (`.json`) take
+  `savePath` and `overwrite` the same way: the complete result, which can hold
+  cookies, tokens and form data, is written with mode `0600` and only a summary
+  is returned. Without `savePath`, a result larger than the output cap is cut.
 - Spilled text output: the full text of a tool result cut at
   `BROWSER_MCP_MAX_OUTPUT_CHARS` (default 40000) goes to one private folder per
   server process, `browser-mcp-spill-<pid>-<random>` in the system temp
@@ -496,10 +500,10 @@ are not limited by it.
   `browser-mcp-XXXXXX` folders of earlier builds that hold nothing but one
   `<tool>-output.*` file. `dom_upload` and `cdp_send` refuse every path inside a
   spill folder.
-- Text of the sensitive categories (cookies, storage, sessions, clipboard) is
-  never spilled: it is cut, and the note says that the rest is not saved and how
-  to get the full data explicitly (for example `cookies_export` or
-  `session_state_save` with `savePath`).
+- Text of the sensitive categories (cookies, storage, sessions, clipboard,
+  network) is never spilled: it is cut, and the note says that the rest is not
+  saved and how to get the full data explicitly (for example `cookies_export`,
+  `session_state_save` or `har_export` with `savePath`).
 - Without `savePath`, performance traces and PDFs or audio recordings over
   10 MiB go to a fresh private folder in the system temp directory
   (`browser-mcp-*`, created with `mkdtemp`, mode `0700`; files created

@@ -377,8 +377,8 @@ export class ToolKit {
 
   /**
    * Caps one result. Text of the sensitive categories (cookies, storage,
-   * sessions, clipboard) is never written to disk implicitly: it is cut and
-   * the note says how to get the rest.
+   * sessions, clipboard, network) is never written to disk implicitly: it is
+   * cut and the note says how to get the rest.
    */
   private capOutput(name: string, result: CallToolResult, how: { hint: string; sensitive: ToolCategory | null }): CallToolResult {
     return capToolOutput(result, this.maxOutputChars, {
@@ -435,10 +435,11 @@ export const SENSITIVE_HINT = "narrow the request, or raise BROWSER_MCP_MAX_OUTP
 
 /**
  * Categories whose output holds credentials or private data (cookies, web
- * storage, session bundles, the clipboard): when it is cut by the cap, the
- * rest is never written to a temp file behind the caller's back.
+ * storage, session bundles, the clipboard, captured traffic with its Cookie /
+ * Authorization headers, form data and response bodies): when it is cut by the
+ * cap, the rest is never written to a temp file behind the caller's back.
  */
-export const SENSITIVE_OUTPUT_CATEGORIES: ReadonlySet<ToolCategory> = new Set<ToolCategory>(["cookies", "storage", "sessions", "clipboard"]);
+export const SENSITIVE_OUTPUT_CATEGORIES: ReadonlySet<ToolCategory> = new Set<ToolCategory>(["cookies", "storage", "sessions", "clipboard", "network"]);
 
 function isTextPart(part: CallToolResult["content"][number]): part is Extract<CallToolResult["content"][number], { type: "text" }> {
   return part.type === "text" && typeof (part as { text?: unknown }).text === "string";

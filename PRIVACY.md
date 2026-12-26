@@ -1,7 +1,7 @@
 # Privacy Policy — Browser MCP Bridge
 
 **Effective date:** October 12, 2026
-**Last updated:** December 22, 2026
+**Last updated:** December 26, 2026
 
 Browser MCP Bridge ("the extension") is a local automation bridge that lets your own
 AI assistant (any MCP-compatible client, such as OpenCode or Claude) read and control
@@ -159,13 +159,15 @@ In the MCP server on your computer:
   (`BROWSER_MCP_MAX_OUTPUT_CHARS`, 40,000 characters by default), in one private folder
   per server process in your system's temporary directory (`browser-mcp-spill-*`, readable
   only by your user account). It contains whatever that tool returned, for example page
-  text or network data, and the folder is deleted when the server exits (folders left
-  behind by a crashed server are deleted at a later start, after 24 hours). Results with
-  cookies, site storage, session bundles or clipboard text are never written there: they
+  text or browsing history, and the folder is deleted when the server exits (folders left
+  behind by a crashed server are deleted at a later start, after 24 hours). Results of the
+  cookie, site storage, session, clipboard and network tools are never written there: they
   are only cut;
 - files only where your assistant asks to save them (`savePath`), for example a cookie
   export or a session bundle (`cookies_export`, `session_state_save`), which contain cookie
-  values and site storage. Nothing deletes these files; you decide where they go;
+  values and site storage, or captured network traffic (`har_export`, `network_bodies`), which
+  can contain cookie values, tokens and form data. Nothing deletes these files; you decide
+  where they go;
 - otherwise, in a private folder in your system's temporary directory (`browser-mcp-*`,
   readable only by your user account), which is not deleted automatically:
   - performance traces saved without a `savePath`;

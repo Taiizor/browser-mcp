@@ -22,8 +22,8 @@ See [Extension and permissions](docs/extension.md#popup) for all popup views, se
 - **122 tools in 22 category toolsets.** Only the `core` toolset (28 everyday tools, 31 listed with the always-on
   meta tools) is advertised by default; the agent enables more at runtime with `browser_toolsets`.
 - **Built for LLM context.** Text results are capped at 40,000 characters (the rest goes to a private temp
-  folder that is removed when the server exits; cookie, storage, session and clipboard text is never written
-  to disk), `page_snapshot` / `page_text` / `page_html` page with `offset` / `nextOffset`, snapshots show
+  folder that is removed when the server exits; cookie, storage, session, clipboard and network text is never
+  written to disk), `page_snapshot` / `page_text` / `page_html` page with `offset` / `nextOffset`, snapshots show
   live form state and select options, and tools hidden by a toolset or a popup switch disappear from the tool
   list; calling one anyway returns an error that names the fix.
 - **Real input.** `dom_type` sends per-character key events that React/Vue inputs accept (newlines are

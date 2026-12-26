@@ -121,8 +121,8 @@ The last part is a hint: `use offset/maxChars to read the rest` for tools with a
 (`page_snapshot`, `page_text`, `page_html`), a tool's own hint where it has one, and otherwise the narrowing
 hint above. If saving fails, the note says `saving the full output failed (<reason>)` instead.
 
-**Sensitive results are never written to disk.** Text of the `cookies`, `storage`, `sessions` and `clipboard`
-toolsets is cut but not saved, and the note says how to get the full data on purpose:
+**Sensitive results are never written to disk.** Text of the `cookies`, `storage`, `sessions`, `clipboard` and
+`network` toolsets is cut but not saved, and the note says how to get the full data on purpose:
 
 ```text
 [output truncated: 40000/91234 chars; the rest is not saved to disk (cookies data is sensitive); narrow it with domain, url or name, or write every cookie to a file of your choice with cookies_export {"savePath": "<absolute .json path>"}]
@@ -131,7 +131,8 @@ toolsets is cut but not saved, and the note says how to get the full data on pur
 `session_state_save` and `cookies_export` are never cut: without `savePath` a bundle larger than the cap is
 refused with an error that asks for `savePath` (an absolute `.json` path); with it the complete bundle is
 written there and only a summary is returned. `session_state_load` and `cookies_import` read such a file back
-with `filePath` ([tools.md](tools.md#tool-notes)).
+with `filePath` ([tools.md](tools.md#tool-notes)). `har_export` and `network_bodies` take `savePath` too; without
+it they are cut like any other sensitive result.
 
 Error results are capped the same way. Lower the cap to save context, raise it for clients with large windows:
 

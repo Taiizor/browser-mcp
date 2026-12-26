@@ -106,8 +106,8 @@ listed under **Only listed**. Only the user can change that, in the popup. A tab
 
 The text result was longer than `BROWSER_MCP_MAX_OUTPUT_CHARS` (default 40000). The full text is in the file
 the note names, in a `browser-mcp-spill-*` folder that is deleted when the server exits. Cookie, storage,
-session and clipboard text is never saved: the note says "the rest is not saved to disk" and how to get the
-data on purpose (for example `cookies_export` or `session_state_save` with `savePath`). Page through
+session, clipboard and network text is never saved: the note says "the rest is not saved to disk" and how to get
+the data on purpose (for example `cookies_export`, `session_state_save` or `har_export` with `savePath`). Page through
 `page_snapshot` / `page_text` / `page_html` with `offset` / `nextOffset`, narrow the query (`limit`,
 filters), or raise the cap ([toolsets.md](toolsets.md#output-cap)).
 

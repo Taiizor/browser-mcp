@@ -232,6 +232,8 @@ const SERVER_SIDE_KEYS: Record<string, string[]> = {
   session_state_load: ["filePath"], // read by the server, sent as state
   cookies_export: ["savePath", "overwrite"],
   cookies_import: ["filePath"], // read by the server, sent as cookies
+  har_export: ["savePath", "overwrite"],
+  network_bodies: ["savePath", "overwrite"],
   tab_audio_record_stop: ["savePath", "overwrite"],
   tab_audio_capture: ["durationSeconds", "savePath", "overwrite"], // the wait runs in the server
   perf_trace_stop: ["savePath", "overwrite"],
